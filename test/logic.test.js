@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import * as L from '../public/logic.js';
-import { STARTERS, mergeExercises } from '../public/exercises.js';
+import * as L from '../docs/logic.js';
+import { STARTERS, mergeExercises } from '../docs/exercises.js';
 
 const lift = (id, date, sets, extra = {}) => ({
   id, date, items: [{ ex: 'bench', type: 'weight', sets: sets.map(([kg, reps, warm]) => ({ kg, reps, warm })) }], ...extra,
@@ -85,23 +85,30 @@ test('food targets are sensible and never extreme', () => {
   assert.equal(L.targets('muscle', null), null);
 });
 
-test("Claude's numbers are checked before use", () => {
-  const ok = { name: 'Chicken rice', kcal: 720.4, protein: 45, carbs: 80, fat: 20 };
-  assert.equal(L.checkMeal(ok).kcal, 720);
-  for (const bad of [null, 'x', {}, { ...ok, kcal: '720' }, { ...ok, fat: -1 }, { ...ok, kcal: 99999 }, { ...ok, protein: NaN }]) assert.equal(L.checkMeal(bad), null);
-  assert.equal(L.checkReview({ summary: 'x', suggestions: [] }), null);
-  assert.equal(L.checkReview({ summary: 'Good', suggestions: [{ title: 'a', detail: 'b' }, { title: 1 }] }).tips.length, 1);
-});
-
-test('the review covers only the last four weeks', () => {
-  const data = L.reviewData({
-    sessions: [lift('old', '2026-10-01', [[50, 10]]), lift('new', '2026-12-20', [[60, 10]])],
-    meals: [{ date: '2026-12-20', kcal: 500, protein: 30 }, { date: '2026-12-20', kcal: 700, protein: 40 }],
-    measurements: [], goal: 'muscle', target: null, today: '2026-12-27', nameOf: () => 'Bench',
-  });
-  assert.equal(data.sessions.length, 1);
-  assert.deepEqual(data.sessions[0].exercises[0].sets, ['60kg x 10']);
-  assert.equal(data.food.averageKcal, 1200);
+test('backups restore good entries and leave out damaged ones', () => {
+  const good = {
+    id: 's1', date: '2026-12-20', start: 1, minutes: 50, name: 'Push', note: '',
+    items: [
+      { ex: 'bench', name: 'Bench', type: 'weight', sets: [{ w: { v: '135', u: 'lb' }, kg: 61.2, reps: 10, warm: false }] },
+      { ex: 'plank', name: 'Plank', type: 'time', sets: [{ sec: 60 }] },
+      { ex: 'run', name: 'Run', type: 'cardio', sec: 1500, km: 5, d: { v: '5', u: 'km' } },
+    ],
+  };
+  const file = {
+    sessions: [good, { ...good, id: 's2', date: 'yesterday' }, { ...good, id: 's3', items: [{ ex: 'a', name: 'a', type: 'weight', sets: [{ reps: 'x' }] }] }, null],
+    routines: [{ id: 'r', name: 'Push', items: [{ ex: 'bench', name: 'Bench', type: 'weight', sets: 3 }] }],
+    meals: [{ id: 'm', date: '2026-12-20', name: 'Lunch', kcal: 500, protein: 30, carbs: 50, fat: 10, estimated: true }],
+    measurements: [{ id: 'b', date: '2026-12-20', kg: 80, typed: { weight: { v: '80', u: 'kg' } }, cm: {} }],
+    reviews: [{ id: 'old' }],
+    settings: [{ id: 'goal', value: 'strength' }, { id: 'units', value: { weight: 'stone' } }, { id: 'backup', value: '2026-01-01' }],
+  };
+  const r = L.readBackup(JSON.stringify(file));
+  assert.deepEqual(r.lists.sessions, [good]);
+  assert.equal(r.count, 4);
+  assert.equal(r.skipped, 3);
+  assert.deepEqual(r.lists.settings.map((s) => s.id), ['goal']);
+  assert.equal(r.lists.reviews, undefined);
+  for (const bad of ['', 'hello', '[]', '{}', '{"sessions":5}']) assert.equal(L.readBackup(bad), null);
 });
 
 test('65 starter exercises with unique ids, which can be renamed or hidden', () => {

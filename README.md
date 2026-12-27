@@ -1,26 +1,35 @@
 # Gym tracker
 
-A personal, phone-first gym tracker: workouts, routines, cardio, food, records, charts and coaching.
+A personal, phone-first gym tracker: workouts, routines, cardio, food, records, charts and coaching suggestions.
 
-It runs as a private Claude artifact. Data syncs through the artifact's storage, and meal estimates and reviews use the viewer's Claude account. There is no server or build step.
+It's a web app you add to your home screen. It works without signal, and everything you log stays on your phone. There is no account, server or tracking, and no workout data in this repository.
 
-## Files
+## Host it
 
-- `public/index.html`, `styles.css`: the page and its look
-- `public/app.js`: screens and actions
-- `public/ui.js`: safe HTML templates, icons and charts
-- `public/logic.js`: units, records, streaks, coaching and targets
-- `public/store.js`: saved data, with an outbox for lost signal
-- `public/exercises.js`: the starter exercises
+In the repository's settings, open Pages. Deploy from the `main` branch and the `/docs` folder.
 
-## Test
+## Install it on an iPhone
 
+Open the address in Safari, tap Share, then Add to Home Screen. Open Gym from there. Safari and the home screen app keep separate data, so log workouts only in the home screen app.
+
+Use Settings, then Back up my data, now and then. Deleting the app deletes what's in it.
+
+## Change it
+
+Plain JavaScript with no dependencies. The app is in `docs/`:
+
+- `app.js`: screens and actions
+- `ui.js`: safe HTML templates, icons and charts
+- `logic.js`: units, records, streaks, coaching, targets and backup checks
+- `store.js`: saved data (IndexedDB)
+- `exercises.js`: the starter exercises
+- `sw.js`: the offline copy
+
+After changing a file, run these. The first updates the offline copy's version, without which phones keep the old app.
+
+    npm run stamp
     npm test
 
-## Publish
+Keep the saved fields stable, or convert old entries, so existing data still loads.
 
-Publish everything in `public/` to the artifact. It must declare these capabilities:
-
-    { "db": {}, "user": {}, "sample": {}, "downloads": true, "ui": { "claims": "all" } }
-
-Saved data lives under `data/users/<id>/lists/`. Keep the list names and fields stable, or convert old entries, so existing data still loads.
+The Barlow fonts are under the SIL Open Font License, in `docs/fonts/LICENSE`.

@@ -196,53 +196,51 @@ export function dayTotals(meals, date) {
   return out;
 }
 
-// --- Checking what Claude returns ---
+// --- Restoring a backup ---
 
-const LIMITS = { kcal: 6000, protein: 400, carbs: 800, fat: 400 };
+const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
+const isText = (v) => typeof v === 'string';
+const isNum = (v) => typeof v === 'number' && Number.isFinite(v) && v >= 0;
+const optional = (check) => (v) => v === undefined || v === null || check(v);
+const isDate = (v) => isText(v) && /^\d{4}-\d\d-\d\d$/.test(v) && !Number.isNaN(Date.parse(`${v}T00:00:00Z`));
+const isTyped = (v) => isObj(v) && ['string', 'number'].includes(typeof v.v) && Object.hasOwn(FACTORS, v.u);
+const TYPES = new Set(['weight', 'body', 'time', 'cardio', 'cardiotime']);
 
-export function checkMeal(value) {
-  if (!value || typeof value !== 'object') return null;
-  const out = { name: typeof value.name === 'string' ? value.name.trim().slice(0, 80) : '' };
-  for (const [key, max] of Object.entries(LIMITS)) {
-    const n = value[key];
-    if (typeof n !== 'number' || !Number.isFinite(n) || n < 0 || n > max) return null;
-    out[key] = Math.round(n);
+const isSet = (type) => (s) => isObj(s) && (type === 'time' ? isNum(s.sec) : isNum(s.kg) && isNum(s.reps) && isTyped(s.w));
+const isItem = (i) => isObj(i) && isText(i.ex) && isText(i.name) && TYPES.has(i.type)
+  && (isCardio(i.type) ? isNum(i.sec) && optional(isNum)(i.km) && optional(isTyped)(i.d) : Array.isArray(i.sets) && i.sets.every(isSet(i.type)));
+
+const FOOD = ['kcal', 'protein', 'carbs', 'fat'];
+const SETTINGS = {
+  goal: (v) => Object.hasOwn(GOALS, v),
+  rest: (v) => typeof v === 'boolean',
+  targets: optional((v) => isObj(v) && isNum(v.kcal) && isNum(v.protein)),
+  units: (v) => isObj(v) && Object.entries(v).every(([kind, u]) => Object.hasOwn(UNITS, kind) && UNITS[kind].includes(u)),
+};
+const CHECKS = {
+  sessions: (s) => isDate(s.date) && isText(s.name) && optional(isNum)(s.start) && optional(isNum)(s.minutes) && optional(isText)(s.note) && Array.isArray(s.items) && s.items.every(isItem),
+  routines: (r) => isText(r.name) && Array.isArray(r.items) && r.items.every((i) => isObj(i) && isText(i.ex) && isText(i.name) && TYPES.has(i.type) && isNum(i.sets)),
+  exercises: (e) => isText(e.name) && isText(e.group) && TYPES.has(e.type),
+  meals: (m) => isDate(m.date) && isText(m.name) && FOOD.every((k) => isNum(m[k])),
+  savedMeals: (m) => isText(m.name) && FOOD.every((k) => isNum(m[k])),
+  measurements: (m) => isDate(m.date) && optional(isNum)(m.kg) && isObj(m.typed) && Object.values(m.typed).every(isTyped) && isObj(m.cm) && Object.values(m.cm).every(isNum),
+  settings: (s) => Object.hasOwn(SETTINGS, s.id) && SETTINGS[s.id](s.value),
+};
+
+// Reads a backup file's text. Returns { lists, count, skipped }, or null if it isn't one.
+// Files exported from the earlier version inside Claude have the same shape.
+export function readBackup(text) {
+  let file;
+  try { file = JSON.parse(text); } catch { return null; }
+  if (!isObj(file) || !Array.isArray(file.sessions)) return null;
+  const lists = {};
+  let count = 0, skipped = 0;
+  for (const [list, check] of Object.entries(CHECKS)) {
+    const rows = Array.isArray(file[list]) ? file[list] : [];
+    lists[list] = rows.filter((row) => isObj(row) && isText(row.id) && row.id !== '' && check(row));
+    if (list === 'settings') continue;
+    count += lists[list].length;
+    skipped += rows.length - lists[list].length;
   }
-  out.assumed = typeof value.assumed === 'string' ? value.assumed.trim().slice(0, 200) : '';
-  return out;
-}
-
-export function checkReview(value) {
-  const text = (v, max) => (typeof v === 'string' ? v.trim().slice(0, max) : '');
-  const summary = text(value?.summary, 600);
-  const tips = (Array.isArray(value?.suggestions) ? value.suggestions : [])
-    .map((s) => ({ title: text(s?.title, 100), detail: text(s?.detail, 500) }))
-    .filter((s) => s.title && s.detail)
-    .slice(0, 5);
-  return summary && tips.length ? { summary, tips } : null;
-}
-
-// The compact picture of the last four weeks that goes to Claude.
-export function reviewData({ sessions, meals, measurements, goal, target, today, nameOf }) {
-  const since = addDays(today, -27);
-  const recent = sessions.filter((s) => s.date >= since).sort(byTime);
-  const days = [...new Set(meals.filter((m) => m.date >= since).map((m) => m.date))];
-  const mean = (key) => (days.length ? Math.round(days.reduce((n, d) => n + dayTotals(meals, d)[key], 0) / days.length) : null);
-  return {
-    goal: GOALS[goal].name,
-    repTarget: `${LOW}-${HIGH}`,
-    period: `${since} to ${today}`,
-    sessions: recent.map((s) => ({
-      date: s.date,
-      minutes: s.minutes ?? null,
-      exercises: s.items.map((i) => ({
-        name: nameOf(i.ex, i.name),
-        ...(isCardio(i.type)
-          ? { km: i.km ? round(i.km, 2) : null, time: clock(i.sec ?? 0) }
-          : { sets: working(i).map((x) => (i.type === 'time' ? `${x.sec}s` : `${fmt(x.kg ?? 0)}kg x ${x.reps}`)) }),
-      })),
-    })),
-    food: { daysLogged: days.length, averageKcal: mean('kcal'), averageProtein: mean('protein'), target: target ?? null },
-    bodyWeightKg: measurements.filter((m) => m.kg && m.date >= since).sort(byTime).map((m) => ({ date: m.date, kg: round(m.kg) })),
-  };
+  return { lists, count, skipped };
 }
