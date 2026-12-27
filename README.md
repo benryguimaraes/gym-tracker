@@ -1,22 +1,26 @@
 # Gym tracker
 
-A personal gym tracker for iPhone. It runs as one Cloudflare Worker, with all data in one Durable Object.
+A personal, phone-first gym tracker: workouts, routines, cardio, food, records, charts and coaching.
 
-**Status:** stage 1, the rest alert test. Workout logging comes next.
+It runs as a private Claude artifact. Data syncs through the artifact's storage, and meal estimates and reviews use the viewer's Claude account. There is no server or build step.
 
-## Set up
+## Files
 
-1. In the Cloudflare dashboard, open Workers & Pages, create an application and import this repository.
-   Keep the name `gym-tracker`. Deploy command: `npx wrangler deploy`. No build command is needed.
-2. After the first deploy, open the Worker's Settings, then Variables and Secrets.
-   Add a **Secret** named `PASSPHRASE` with at least 12 characters, and deploy.
-3. On the iPhone, open the Worker's address in Safari. Tap Share, then Add to Home Screen.
-4. Open Gym from the home screen, sign in and allow notifications.
+- `public/index.html`, `styles.css`: the page and its look
+- `public/app.js`: screens and actions
+- `public/ui.js`: safe HTML templates, icons and charts
+- `public/logic.js`: units, records, streaks, coaching and targets
+- `public/store.js`: saved data, with an outbox for lost signal
+- `public/exercises.js`: the starter exercises
 
-Notification keys are created automatically and stored in the Durable Object. Changing `PASSPHRASE` signs out every device.
+## Test
 
-## Develop
-
-    npm install
-    npx wrangler dev --var "PASSPHRASE:a long local passphrase"
     npm test
+
+## Publish
+
+Publish everything in `public/` to the artifact. It must declare these capabilities:
+
+    { "db": {}, "user": {}, "sample": {}, "downloads": true, "ui": { "claims": "all" } }
+
+Saved data lives under `data/users/<id>/lists/`. Keep the list names and fields stable, or convert old entries, so existing data still loads.

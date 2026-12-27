@@ -3,68 +3,18 @@
 <head>
   <meta charset="utf-8">
   <title>Gym tracker</title>
+  <meta name="claude:search" content="A phone-first gym progress tracker and workout log. Record sets, reps, weights and cardio live or afterwards, build routines, log meals, and follow records, charts and streaks, with coaching suggestions. Bold weight-plate colours, a barbell that fills up through the week. Similar to Strava, but for the gym.">
   <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
-  <meta name="apple-mobile-web-app-title" content="Gym">
-  <meta name="theme-color" content="#f4f4f1" media="(prefers-color-scheme: light)">
-  <meta name="theme-color" content="#16181d" media="(prefers-color-scheme: dark)">
-  <link rel="manifest" href="/manifest.webmanifest">
-  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
-  <link rel="stylesheet" href="/styles.css">
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+  <link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Barlow:wght@500;600;700&family=Barlow+Condensed:wght@700&display=swap">
+  <link rel="stylesheet" href="styles.css">
 </head>
 <body>
-  <main id="loading"><p role="status" id="loading-text">Loading…</p></main>
-
-  <main id="login" hidden>
-    <h1>Gym tracker</h1>
-    <form id="login-form">
-      <label for="passphrase">Passphrase</label>
-      <input id="passphrase" type="password" autocomplete="current-password" required>
-      <button class="primary">Sign in</button>
-      <p class="problem" id="login-problem" role="alert"></p>
-    </form>
-  </main>
-
-  <main id="timer" hidden>
-    <h1>Rest alert test</h1>
-
-    <section id="setup" hidden>
-      <h2 id="setup-title"></h2>
-      <p id="setup-text"></p>
-      <button class="primary" id="allow" hidden>Allow notifications</button>
-    </section>
-
-    <section id="ready" hidden>
-      <div class="plate" id="plate">
-        <svg viewBox="0 0 200 200" aria-hidden="true">
-          <circle class="track" cx="100" cy="100" r="92"/>
-          <circle class="left" id="ring" cx="100" cy="100" r="92" pathLength="100"/>
-        </svg>
-        <div class="hub"><strong id="clock">1:30</strong><span id="clock-note" role="status">Ready</span></div>
-      </div>
-
-      <fieldset id="lengths">
-        <legend>Rest length</legend>
-        <label><input type="radio" name="length" value="15"><span>15 s</span></label>
-        <label><input type="radio" name="length" value="90" checked><span>90 s</span></label>
-        <label><input type="radio" name="length" value="180"><span>3 min</span></label>
-      </fieldset>
-      <button class="primary" id="go">Start rest</button>
-      <p class="problem" id="timer-problem" role="alert"></p>
-
-      <h2>Try each of these</h2>
-      <ol>
-        <li>Play music, start a rest and lock the phone.</li>
-        <li>Play music, start a rest and switch to another app.</li>
-        <li>Play music, start a rest and keep this page open.</li>
-        <li>Repeat the first one with a picture-in-picture video.</li>
-      </ol>
-      <p>Check that the alert appears within about 5 seconds, that you notice it, and that the sound keeps playing.</p>
-
-      <h2>Alerts sent</h2>
-      <ul id="alerts"></ul>
-      <button class="quiet" id="logout">Sign out</button>
-    </section>
-  </main>
-  <script type="module" src="/app.js"></script>
+  <div id="notice" role="status"></div>
+  <main id="main"><p>Loading…</p></main>
+  <div id="rest" hidden></div>
+  <nav id="tabs" aria-label="Main"></nav>
+  <div id="toast" role="status"></div>
+  <script type="module" src="app.js"></script>
 </body>
 </html>
