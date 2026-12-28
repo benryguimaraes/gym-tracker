@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../docs/logic.js';
 import { STARTERS, mergeExercises } from '../docs/exercises.js';
-import { COOKING, FOODS, estimate, findFoods, grams, quantity, step } from '../docs/foods.js';
+import { readFileSync } from 'node:fs';
+import { COOKING, FOODS, estimate, findFoods, grams, parseList, quantity, readRow, searchList, step } from '../docs/foods.js';
 import { TUTORIALS } from '../docs/tutorials.js';
 
 const lift = (id, date, sets, extra = {}) => ({
@@ -210,4 +211,43 @@ test('backups keep new meals, old meals with carbs and fat, and body weight sets
   assert.deepEqual(r.lists.meals.map((m) => m.id), ['a', 'b']);
   assert.equal(r.lists.savedMeals.length, 1);
   assert.deepEqual(r.lists.sessions, file.sessions);
+});
+
+const full = (name) => parseList(readFileSync(new URL(`../docs/data/${name}.txt`, import.meta.url), 'utf8'));
+
+test('the full food lists are large, and every line is believable', () => {
+  const foods = full('foods'), products = full('products');
+  assert.ok(foods.rows.length > 1500 && products.rows.length > 50000);
+  for (const row of [...foods.rows, ...products.rows]) {
+    const f = readRow(row);
+    const ok = f.name && f.kcal >= 0 && f.kcal <= 905 && f.protein >= 0 && f.protein <= 105 && f.protein * 4 <= f.kcal * 1.35 + 25 && Object.entries(f.units).every(([u, g]) => u && g > 0 && g <= 5000);
+    assert.ok(ok, row);
+  }
+});
+
+test('searching the full lists', () => {
+  const products = full('products'), foods = full('foods');
+  const names = (list, text, n = 10) => searchList(list, text, n).hits.map((i) => readRow(list.rows[i]).name);
+  assert.ok(names(products, 'weetbix').some((n) => /weet-?bix/i.test(n)));
+  assert.ok(names(products, 'coke zero').every((n) => /co(ke|la).*zero|zero.*co(ke|la)/i.test(n)));
+  assert.ok(names(products, 'tim tam').every((n) => /tim ?tam/i.test(n)));
+  assert.ok(names(products, 'chobani yogurt').length > 5);
+  for (const store of ['coles', 'woolworths']) assert.ok(searchList(products, store).total > 1000, store);
+  assert.ok(names(foods, 'grilled beef steak').every((n) => /beef.*steak.*grilled/i.test(n)));
+  assert.equal(names(foods, 'egg').some((n) => /eggplant/i.test(n)), false);
+  assert.deepEqual(searchList(products, 'qqqq'), { total: 0, hits: [] });
+  assert.equal(searchList(products, '  ').total, 0);
+});
+
+test('foods from the full lists work in estimates and backups', () => {
+  const item = readRow('Test bar\t400\t30\tserving=60\tpack=300');
+  assert.equal(estimate([{ item, qty: 1, unit: 'serving' }], 'large', 'fried').kcal, 240);
+  assert.equal(estimate([{ item, qty: 50, unit: 'g' }]).protein, 15);
+  const steak = readRow('Beef, steak, raw\t150\t22\tserve=150\t+');
+  const oil = readRow('Cobram Olive Oil\t820\t0\tserving=20', 'extra');
+  assert.equal(estimate([{ item: steak, qty: 1, unit: 'serve' }], 'average', 'fried').kcal, 280);
+  assert.equal(estimate([{ item: steak, qty: 1, unit: 'serve' }, { item: oil, qty: 1, unit: 'serving' }], 'average', 'fried').kcal, 390);
+  const meal = { id: 'a', date: '2026-12-20', name: 'Bar', kcal: 240, protein: 18, parts: [{ item, qty: 1, unit: 'serving' }] };
+  const r = L.readBackup(JSON.stringify({ sessions: [], meals: [meal, { ...meal, id: 'b', parts: [{ item: { name: 'x' }, qty: 1, unit: 'g' }] }] }));
+  assert.deepEqual(r.lists.meals, [meal]);
 });

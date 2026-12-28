@@ -1,12 +1,15 @@
 // Keeps a copy of the app on the phone, so it opens without signal.
-// VERSION must change whenever a file does: `npm run stamp` sets it, and `npm test` checks it.
-const VERSION = '53b256263b4e';
+// VERSION and LARGE must change whenever their files do: `npm run stamp` sets them, and `npm test` checks them.
+const VERSION = 'c2146c5aa8eb';
+const LARGE = '78dc03a9fcd0';
 const FILES = [
   './', 'styles.css', 'app.js', 'ui.js', 'logic.js', 'store.js', 'exercises.js', 'foods.js', 'tutorials.js', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
   'fonts/barlow-latin-500-normal.woff2', 'fonts/barlow-latin-600-normal.woff2', 'fonts/barlow-latin-700-normal.woff2',
   'fonts/barlow-condensed-latin-700-normal.woff2',
 ];
+// Food lists and drawings are kept apart, so an app update doesn't download them again.
+const DATA = ['data/foods.txt', 'data/products.txt'];
 // Two drawings per exercise.
 const DRAWINGS = `
   ab-wheel-rollout back-squat barbell-bench-press barbell-curl barbell-overhead-press barbell-row bench-dip bulgarian-split-squat cable-crunch
@@ -19,23 +22,31 @@ const DRAWINGS = `
 `.trim().split(/\s+/).flatMap((id) => [`img/${id}-1.webp`, `img/${id}-2.webp`]);
 const PREFIX = 'gym-tracker-';
 const CACHE = PREFIX + VERSION;
+const LARGE_CACHE = `${PREFIX}large-${LARGE}`;
 
+async function fill(name, files) {
+  const cache = await caches.open(name);
+  const have = new Set((await cache.keys()).map((r) => r.url));
+  await cache.addAll(files.filter((f) => !have.has(new URL(f, self.location).href)).map((f) => new Request(f, { cache: 'reload' })));
+}
 self.addEventListener('install', (event) => {
-  event.waitUntil(caches.open(CACHE)
-    .then((cache) => cache.addAll([...FILES, ...DRAWINGS].map((f) => new Request(f, { cache: 'reload' }))))
-    .then(() => self.skipWaiting()));
+  event.waitUntil(Promise.all([fill(CACHE, FILES), fill(LARGE_CACHE, [...DATA, ...DRAWINGS])]).then(() => self.skipWaiting()));
 });
 
 self.addEventListener('activate', (event) => {
   // Other sites on the same github.io address have their own caches: only clear ours.
   event.waitUntil(caches.keys()
-    .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE).map((k) => caches.delete(k))))
+    .then((keys) => Promise.all(keys.filter((k) => k.startsWith(PREFIX) && k !== CACHE && k !== LARGE_CACHE).map((k) => caches.delete(k))))
     .then(() => self.clients.claim()));
 });
 
+async function answer(request) {
+  for (const name of [CACHE, LARGE_CACHE]) {
+    const hit = await (await caches.open(name)).match(request, { ignoreSearch: true });
+    if (hit) return hit;
+  }
+  return fetch(request);
+}
 self.addEventListener('fetch', (event) => {
-  if (event.request.method !== 'GET') return;
-  event.respondWith(caches.open(CACHE)
-    .then((cache) => cache.match(event.request, { ignoreSearch: true }))
-    .then((hit) => hit ?? fetch(event.request)));
+  if (event.request.method === 'GET') event.respondWith(answer(event.request));
 });

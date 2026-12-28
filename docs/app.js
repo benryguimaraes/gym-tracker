@@ -1,7 +1,7 @@
 import * as L from './logic.js';
 import { GROUPS, mergeExercises } from './exercises.js';
 import * as store from './store.js';
-import { COOKING, FOODS, SERVES, estimate, findFoods, grams, quantity, step } from './foods.js';
+import { COOKING, FOODS, SERVES, estimate, findFoods, foodOf, grams, lists, loadLists, quantity, readRow, searchList, step } from './foods.js';
 import { TUTORIALS } from './tutorials.js';
 import { barbell, chart, clearCharts, drawCharts, h, icons, longDate, shortDate, weekChart, weekRange } from './ui.js';
 
@@ -197,7 +197,7 @@ const screens = {
   meal() {
     const m = S.form;
     const parts = m.parts.map((p, i) => ({ p, i }));
-    const isSauce = ({ p }) => (p.food ? FOODS.get(p.food)?.kind : p.kind) === 'extra';
+    const isSauce = ({ p }) => (foodOf(p)?.kind ?? p.kind) === 'extra';
     const list = (rows) => rows.length > 0 && h`<ul class="list">${rows.map(({ p, i }) => partRow(p, i))}</ul>`;
     return h`${header(m.saved ? 'Edit meal' : 'Add meal')}
       ${segments('mealMode', [['', 'Estimate for me'], ['manual', 'I know the numbers']], m.manual ? 'manual' : '')}
@@ -271,7 +271,8 @@ const screens = {
       <p class="small">${store.setting('backup', null) ? `Last backup: ${shortDate(store.setting('backup'))}` : 'No backup yet.'}</p>
       <div class="stack"><button class="primary" data-do="backup">Back up my data</button><button class="second" data-do="chooseBackup">Restore from a backup</button></div>${issue()}
       <p class="small">Restoring adds to what’s here. It also reads files exported from the earlier version in Claude.</p>
-      <h2>Credits</h2><p class="small">Exercise drawings adapted from <a href="https://github.com/everkinetic/data">Everkinetic</a> and <a href="https://github.com/bryllim/workout-guide">Workout Guide</a>, under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</p>`;
+      <h2>Credits</h2><p class="small">Exercise drawings adapted from <a href="https://github.com/everkinetic/data">Everkinetic</a> and <a href="https://github.com/bryllim/workout-guide">Workout Guide</a>, under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</p>
+      <p class="small">Everyday foods are based on the Australian Food Composition Database, Release 3, from <a href="https://www.foodstandards.gov.au/">Food Standards Australia New Zealand</a>. Supermarket products come from <a href="https://world.openfoodfacts.org/">Open Food Facts</a> contributors, under the <a href="https://opendatacommons.org/licenses/odbl/1-0/">Open Database License</a>.</p>`;
   },
 
   exercises() {
@@ -316,10 +317,25 @@ function pickerResults() {
 }
 function foodResults() {
   const text = S.picker.search.trim();
-  const list = findFoods(text, S.picker.foods);
-  return h`${!list.length && h`<p class="empty">No match in the food list.</p>`}${pickList([...new Set(list.map((f) => f.group))], list, 'addFood')}
-    <div class="stack"><button class="second" data-do="addOwnFood">${text ? `Add “${text}” with my own numbers` : 'Add something else with my own numbers'}</button></div>`;
+  const own = h`<div class="stack"><button class="second" data-do="addOwnFood">${text ? `Add “${text}” with my own numbers` : 'Add something else with my own numbers'}</button></div>`;
+  const note = { loading: 'Loading the full food list…', failed: 'The full food list hasn’t downloaded yet. Connect to the internet, then open this again.' }[lists.state];
+  const common = findFoods(text, S.picker.foods);
+  if (!text) {
+    return h`<p class="small">${note ?? `Search ${L.fmt(lists.foods.rows.length + lists.products.rows.length, 0)} foods, drinks and supermarket products, by name or brand.`}</p>
+      ${pickList([...new Set(common.map((f) => f.group))], common, 'addFood')}${own}`;
+  }
+  const row = (action, arg, f) => h`<li><button class="item" data-do="${action}" data-arg="${arg}"><strong>${f.name}</strong><span class="small">${L.fmt(f.kcal, 0)} kcal · ${L.fmt(f.protein)} g protein per 100 g</span></button></li>`;
+  const from = (name, title) => {
+    if (!lists[name]) return { total: 0 };
+    const { total, hits } = searchList(lists[name], text, S.picker.more ?? 30);
+    return { total, html: total > 0 && h`<h2>${title}</h2><ul class="list">${hits.map((i) => row('addListed', `${name}.${i}`, readRow(lists[name].rows[i])))}</ul>
+      ${total > hits.length && h`<p class="small">Showing ${hits.length} of ${L.fmt(total, 0)}. Add a brand or another word to narrow it down.</p><button class="link" data-do="moreFoods">Show more</button>`}` };
+  };
+  const everyday = from('foods', 'Everyday foods'), products = from('products', 'Supermarket products');
+  return h`${common.length > 0 && h`<h2>Common</h2><ul class="list">${common.map((f) => row('addFood', f.id, f))}</ul>`}${everyday.html}${products.html}
+    ${note ? h`<p class="small">${note}</p>` : !common.length && !everyday.total && !products.total && h`<p class="empty">No match. Try fewer words, or add it yourself.</p>`}${own}`;
 }
+const showFoods = () => { $('results').innerHTML = h`${foodResults()}`; };
 function matching(list, text) {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
   return list.filter((e) => words.every((w) => `${e.name} ${e.group}`.toLowerCase().includes(w)));
@@ -337,8 +353,8 @@ function tutorialList() {
 // --- Meals ---
 
 function partRow(p, i) {
-  const food = FOODS.get(p.food);
-  const own = !p.food;
+  const food = foodOf(p);
+  const own = !p.food && !p.item;
   const name = food?.name ?? p.name ?? 'Unknown food';
   const remove = h`<button class="square" data-do="removePart" data-arg="${i}" aria-label="Remove ${name}">${icons.close}</button>`;
   if (own) return h`<li class="part"><div class="row"><strong class="grow">${name}</strong>${remove}</div><div class="fields">${field('Calories (kcal)', `parts.${i}.kcal`, p.kcal, 'num')}${field('Protein (g)', `parts.${i}.protein`, p.protein, 'num')}</div></li>`;
@@ -347,7 +363,7 @@ function partRow(p, i) {
       : h`<button class="square" data-do="less" data-arg="${i}" aria-label="Less ${name}">${icons.minus}</button><strong class="num">${quantity(p.qty)}</strong><button class="square" data-do="more1" data-arg="${i}" aria-label="More ${name}">${icons.plus}</button>`}
       <select data-do="foodUnit" data-arg="${i}" id="unit-${i}" aria-label="Unit for ${name}">${Object.keys(food.units).map((u) => h`<option value="${u}" ${u === p.unit ? h`selected` : ''}>${u === 'g' ? 'grams' : u}</option>`)}</select></div>`}</li>`;
 }
-const partNumbers = (p) => (p.unit === 'g' || !p.food ? { ...p, ...Object.fromEntries(['qty', 'kcal', 'protein'].filter((k) => k in p).map((k) => [k, L.parseNum(p[k]) ?? 0])) } : p);
+const partNumbers = (p) => (p.unit === 'g' || (!p.food && !p.item) ? { ...p, ...Object.fromEntries(['qty', 'kcal', 'protein'].filter((k) => k in p).map((k) => [k, L.parseNum(p[k]) ?? 0])) } : p);
 const mealEstimate = (f = S.form) => estimate(f.parts.map(partNumbers), f.serve, f.cook);
 function partText(i) {
   const p = partNumbers(S.form.parts[i]);
@@ -358,14 +374,14 @@ function partText(i) {
 function estimateText() {
   if (!S.form.parts.length) return h`<p>Add what was in the meal to see an estimate.</p>`;
   const { kcal, protein } = mealEstimate();
-  return h`<p>Estimate</p><strong>${L.fmt(kcal, 0)} kcal</strong><strong>${L.fmt(protein, 0)} g protein</strong><p class="small">A rough guide from typical foods. Brands and recipes vary.</p>`;
+  return h`<p>Estimate</p><strong>${L.fmt(kcal, 0)} kcal</strong><strong>${L.fmt(protein, 0)} g protein</strong><p class="small">A rough guide. Brands and recipes vary, so check the label if it matters.</p>`;
 }
 function showEstimate() {
   $('estimate').innerHTML = h`${estimateText()}`;
   for (const el of document.querySelectorAll('[data-shown^="part-"]')) el.textContent = partText(Number(el.dataset.shown.slice(5)));
 }
 function mealName(parts) {
-  const names = parts.map((p) => FOODS.get(p.food) ?? { ...p, kind: p.kind ?? 'food' }).filter((f, _, all) => f.kind === 'food' || all.length === 1).map((f) => f.name.split(',')[0]).slice(0, 3);
+  const names = parts.map((p) => foodOf(p) ?? { ...p, kind: p.kind ?? 'food' }).filter((f, _, all) => f.kind === 'food' || all.length === 1).map((f) => f.name.split(',')[0]).slice(0, 3);
   const text = names.map((n, i) => (i ? n.toLowerCase() : n));
   return text.length > 1 ? `${text.slice(0, -1).join(', ')} and ${text.at(-1)}` : text[0] ?? 'Meal';
 }
@@ -826,7 +842,18 @@ const act = {
   },
   serve(id) { S.form.serve = id; render(); },
   cook(_, el) { S.form.cook = el.value; render(); },
-  pickFood(kind) { problem = ''; setS({ picker: { search: '', foods: kind } }); scrollTo(0, 0); },
+  pickFood(kind) { problem = ''; const loaded = loadLists(); // first, so the screen can say it's loading
+    setS({ picker: { search: '', foods: kind } });
+    scrollTo(0, 0);
+    loaded.then(() => { if (S.picker?.foods) showFoods(); });
+  },
+  moreFoods() { S.picker.more = (S.picker.more ?? 30) + 50; showFoods(); },
+  addListed(arg) {
+    const [name, i] = arg.split('.');
+    const item = readRow(lists[name].rows[i], S.picker.foods);
+    const unit = Object.keys(item.units)[0];
+    act.addPart({ item, qty: unit === 'g' ? 100 : 1, unit });
+  },
   addPart(part) {
     S.form.parts.push(part);
     S.picker = null;
@@ -860,9 +887,9 @@ const act = {
     } else {
       if (!f.parts.length) return fail('Add at least one ingredient.');
       for (const p of f.parts) {
-        const name = FOODS.get(p.food)?.name ?? p.name;
+        const name = foodOf(p)?.name ?? p.name;
         if (p.unit === 'g' && !(L.parseNum(p.qty) > 0 && L.parseNum(p.qty) <= 5000)) return fail(`Enter how many grams of ${name.toLowerCase()}.`);
-        if (!p.food && (L.parseNum(p.kcal) === null || (String(p.protein).trim() !== '' && L.parseNum(p.protein) === null))) return fail(`Enter the calories and protein for ${name} as numbers.`);
+        if (!p.food && !p.item && (L.parseNum(p.kcal) === null || (String(p.protein).trim() !== '' && L.parseNum(p.protein) === null))) return fail(`Enter the calories and protein for ${name} as numbers.`);
       }
       const { kcal, protein } = mealEstimate();
       const parts = f.parts.map(partNumbers);
@@ -1027,7 +1054,8 @@ document.addEventListener('input', (e) => {
   if (!key) return;
   if (key === 'search') {
     S.picker.search = e.target.value;
-    $('results').innerHTML = h`${S.picker.foods ? foodResults() : pickerResults()}`;
+    S.picker.more = undefined;
+    if (S.picker.foods) showFoods(); else $('results').innerHTML = h`${pickerResults()}`;
     return;
   }
   if (key === 'howSearch') {

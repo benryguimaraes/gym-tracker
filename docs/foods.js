@@ -78,6 +78,69 @@ export function findFoods(text, kind) {
   return named.length ? named : by((f) => f.group);
 }
 
+// --- The full lists: everyday foods (FSANZ) and supermarket products (Open Food Facts). See data/LICENSE.md. ---
+
+const plain = (text) => text.toLowerCase().normalize('NFD').replace(/[\u0300-\u036f'’]/g, '').replace(/yogh?urt/g, 'yoghurt');
+// Words are matched from their start; joining across hyphens lets "weetbix" find Weet-Bix.
+const indexed = (name) => {
+  const text = plain(name);
+  const joined = text.includes('-') ? ` ${text.replace(/-/g, '').replace(/[^a-z0-9.%]+/g, ' ')}` : '';
+  return ` ${text.replace(/[^a-z0-9.%]+/g, ' ')}${joined} `;
+};
+export function parseList(text) {
+  const rows = text.split('\n').filter(Boolean);
+  return { rows, index: rows.map((r) => indexed(r.slice(0, r.indexOf('\t')))) };
+}
+export function readRow(row, kind = 'food') {
+  const [name, kcal, protein, ...rest] = row.split('\t');
+  const units = {};
+  let cooked = false;
+  for (const r of rest) {
+    if (r === '+') { cooked = true; continue; }
+    const at = r.lastIndexOf('=');
+    units[r.slice(0, at)] = Number(r.slice(at + 1));
+  }
+  return { name, kind, kcal: Number(kcal), protein: Number(protein), units: { ...units, g: 1 }, cooked };
+}
+const NICK = { coke: 'coca cola', maccas: 'mcdonalds', woolies: 'woolworths', shrimp: 'prawn', zucchinis: 'zucchini', courgette: 'zucchini', aubergine: 'eggplant', cilantro: 'coriander', ketchup: 'tomato sauce', arugula: 'rocket', garbanzo: 'chickpea', bbq: 'barbecue' };
+
+// Every word must match. Whole words count for more, then a match at the start; ties go to the shorter name, then the list's own order.
+export function searchList({ rows, index }, text, limit = 40) {
+  const words = plain(text).replace(/-/g, ' ').split(/[^a-z0-9.%]+/).filter(Boolean);
+  if (!words.length) return { total: 0, hits: [] };
+  const tests = words.map((w) => [w, ...(NICK[w] ? [NICK[w]] : []), ...(stem(w) !== w ? [stem(w)] : [])]);
+  const found = [];
+  for (let i = 0; i < index.length; i++) {
+    const s = index[i];
+    let score = 0;
+    for (const options of tests) {
+      let best = 0;
+      for (const w of options) {
+        if (s.includes(` ${w} `) || s.includes(` ${w}s `)) { best = s.startsWith(` ${w}`) ? 3 : 2; break; }
+        if (!best && s.includes(` ${w}`)) best = 1;
+      }
+      if (!best) { score = 0; break; }
+      score += best;
+    }
+    if (score) found.push([score, s.split(' ').length, i]);
+  }
+  found.sort((a, b) => b[0] - a[0] || a[1] - b[1] || a[2] - b[2]);
+  return { total: found.length, hits: found.slice(0, limit).map((x) => x[2]) };
+}
+
+export const lists = { state: 'idle', foods: null, products: null };
+let loading = null;
+export function loadLists() {
+  if (lists.state === 'ready') return Promise.resolve();
+  lists.state = 'loading';
+  loading ??= Promise.all(['foods', 'products'].map(async (name) => {
+    const res = await fetch(`data/${name}.txt`);
+    if (!res.ok) throw new Error(name);
+    lists[name] = parseList(await res.text());
+  })).then(() => { lists.state = 'ready'; }, () => { lists.state = 'failed'; }).finally(() => { loading = null; });
+  return loading;
+}
+
 export const SERVES = { small: ['Small', 0.75], average: ['Average', 1], large: ['Large', 1.3] };
 // Extra kcal per 100 g, from the oil or fat each method usually adds.
 export const COOKING = {
@@ -85,23 +148,26 @@ export const COOKING = {
   baked: ['Baked or roasted', 20], slow: ['Slow cooked', 10], fried: ['Pan fried or stir-fried', 35], deepfried: ['Deep fried', 90],
 };
 // Measured units stay the same size; pieces and serves vary with the serve size.
-const MEASURED = new Set(['g', 'cup', 'tbsp', 'tsp', 'can', 'small can', 'small tub', 'small packet', 'scoop', 'bar', 'pinch']);
+const MEASURED = new Set(['g', 'cup', 'tbsp', 'tsp', 'can', 'small can', 'small tub', 'small packet', 'scoop', 'bar', 'pinch', 'serving', 'pack']);
 const FATS = new Set(['olive-oil', 'vegetable-oil', 'butter']);
+// Foods from the full lists are copied into the meal, so it stays the same if the lists change.
+export const foodOf = (part) => part.item ?? FOODS.get(part.food);
+const isFat = (p) => FATS.has(p.food) || /^(oil|butter|ghee|margarine|dripping)\b|\b(oil|butter|ghee)$/i.test(p.item && !/(peanut|nut|almond|cashew) butter/i.test(p.item.name) ? p.item.name : '');
 
 export const grams = (part, serve) => {
-  const f = FOODS.get(part.food);
+  const f = foodOf(part);
   const size = f?.kind === 'food' && !MEASURED.has(part.unit) ? SERVES[serve]?.[1] ?? 1 : 1;
   return (f?.units[part.unit] ?? 0) * (Number(part.qty) || 0) * size;
 };
 
-// parts: [{ food, qty, unit }] from the table, or [{ name, kcal, protein }] typed in by the user.
+// parts: [{ food, qty, unit }] from the table above, [{ item, qty, unit }] from the full lists, or [{ name, kcal, protein }] typed in by the user.
 export function estimate(parts, serve = 'average', cook = 'none') {
   // If the cooking oil is listed, don't count it twice. Deep frying soaks up more than anyone lists.
-  const listedFat = parts.some((p) => FATS.has(p.food));
+  const listedFat = parts.some(isFat);
   const added = listedFat && cook !== 'deepfried' ? 0 : COOKING[cook]?.[1] ?? 0;
   const each = parts.map((p) => {
-    if (!p.food) return { kcal: Number(p.kcal) || 0, protein: Number(p.protein) || 0 };
-    const f = FOODS.get(p.food);
+    if (!p.food && !p.item) return { kcal: Number(p.kcal) || 0, protein: Number(p.protein) || 0 };
+    const f = foodOf(p);
     if (!f) return { kcal: 0, protein: 0 };
     const g = grams(p, serve) / 100;
     return { kcal: g * (f.kcal + (f.cooked ? added : 0)), protein: g * f.protein };

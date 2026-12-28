@@ -259,7 +259,8 @@ const isSet = (type) => (s) => isObj(s) && (type === 'time' ? isNum(s.sec) : isN
 const isItem = (i) => isObj(i) && isText(i.ex) && isText(i.name) && TYPES.has(i.type)
   && (isCardio(i.type) ? isNum(i.sec) && optional(isNum)(i.km) && optional(isTyped)(i.d) : Array.isArray(i.sets) && i.sets.every(isSet(i.type)));
 
-const isPart = (p) => isObj(p) && (p.food === undefined ? isText(p.name) && isNum(p.kcal) && isNum(p.protein) : isText(p.food) && isText(p.unit) && isNum(p.qty));
+const isItemFood = (f) => isObj(f) && isText(f.name) && isNum(f.kcal) && isNum(f.protein) && isObj(f.units) && Object.values(f.units).every(isNum);
+const isPart = (p) => isObj(p) && (p.item !== undefined ? isItemFood(p.item) && isText(p.unit) && isNum(p.qty) : p.food === undefined ? isText(p.name) && isNum(p.kcal) && isNum(p.protein) : isText(p.food) && isText(p.unit) && isNum(p.qty));
 const isMeal = (m) => isText(m.name) && isNum(m.kcal) && isNum(m.protein) && optional((v) => Array.isArray(v) && v.every(isPart))(m.parts);
 const SETTINGS = {
   goal: (v) => Object.hasOwn(GOALS, v),

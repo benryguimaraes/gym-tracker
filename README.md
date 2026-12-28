@@ -25,6 +25,7 @@ Plain JavaScript with no dependencies. The app is in `docs/`:
 - `exercises.js`: the starter exercises
 - `tutorials.js` and `img/`: how to do each strength exercise
 - `foods.js`: typical food values and the meal estimate. Saved meals refer to foods by name, so don't rename them
+- `data/`: the full food lists, made by `tools/build_foods.py`. See `docs/data/LICENSE.md`
 - `sw.js`: the offline copy
 
 After changing a file, run these. The first updates the offline copy's version, without which phones keep the old app.
