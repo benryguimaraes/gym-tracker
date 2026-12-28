@@ -1,6 +1,6 @@
 # Gym tracker
 
-A personal, phone-first gym tracker: workouts, routines, cardio, food, records, charts and coaching suggestions.
+A personal, phone-first gym tracker: workouts, routines, cardio, exercise tutorials, meal estimates, weekly progress and records.
 
 It's a web app you add to your home screen. It works without signal, and everything you log stays on your phone. There is no account, server or tracking, and no workout data in this repository.
 
@@ -20,9 +20,11 @@ Plain JavaScript with no dependencies. The app is in `docs/`:
 
 - `app.js`: screens and actions
 - `ui.js`: safe HTML templates, icons and charts
-- `logic.js`: units, records, streaks, coaching, targets and backup checks
+- `logic.js`: units, weekly totals, records, streaks, suggestions, targets and backup checks
 - `store.js`: saved data (IndexedDB)
 - `exercises.js`: the starter exercises
+- `tutorials.js` and `img/`: how to do each strength exercise
+- `foods.js`: typical food values and the meal estimate. Saved meals refer to foods by name, so don't rename them
 - `sw.js`: the offline copy
 
 After changing a file, run these. The first updates the offline copy's version, without which phones keep the old app.
@@ -33,3 +35,5 @@ After changing a file, run these. The first updates the offline copy's version, 
 Keep the saved fields stable, or convert old entries, so existing data still loads.
 
 The Barlow fonts are under the SIL Open Font License, in `docs/fonts/LICENSE`.
+
+The exercise drawings are adapted from Everkinetic and Workout Guide, under CC BY-SA 4.0. See `docs/img/LICENSE.md`.

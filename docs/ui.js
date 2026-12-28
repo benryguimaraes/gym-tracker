@@ -1,5 +1,5 @@
 // Drawing helpers: safe HTML templates, icons and charts.
-import { daysBetween, fmt } from './logic.js';
+import { addDays, daysBetween, fmt } from './logic.js';
 
 class Safe { constructor(s) { this.s = s; } toString() { return this.s; } }
 const esc = (v) => String(v).replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
@@ -14,7 +14,12 @@ export const icons = {
   log: svg('<path d="M2 12h20M6 6v12M18 6v12M3.5 9v6M20.5 9v6"/>'),
   food: svg('<path d="M7 3v18M4 3v5a3 3 0 006 0V3M17 21v-7M17 14c-2.5 0-3-3-3-6s1.5-5 3-5z"/>'),
   progress: svg('<path d="M4 4v16h16M8 15l4-5 3 3 5-7"/>'),
-  coach: svg('<path d="M4 5h16v11H10l-4 4v-4H4z"/>'),
+  tutorials: svg('<path d="M12 6c-2-1.5-5-2-8-2v14c3 0 6 .5 8 2 2-1.5 5-2 8-2V4c-3 0-6 .5-8 2zM12 6v14"/>'),
+  week: svg('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 3h6v3H9zM9 17v-3M12 17v-6M15 17v-4"/>'),
+  activities: svg('<path d="M3 9h4l3-4 4 7 2-3h5M3 17h4l3-4 4 7 2-3h5"/>'),
+  medal: svg('<circle cx="12" cy="15" r="5"/><path d="M9 11L6 3h4l2 5 2-5h4l-3 8"/>'),
+  plus: svg('<path d="M12 5v14M5 12h14"/>'),
+  minus: svg('<path d="M5 12h14"/>'),
   settings: svg('<path d="M4 7h8M18 7h2M4 17h2M12 17h8"/><circle cx="15" cy="7" r="3"/><circle cx="9" cy="17" r="3"/>'),
   back: svg('<path d="M15 5l-7 7 7 7"/>'),
   next: svg('<path d="M9 5l7 7-7 7"/>'),
@@ -42,28 +47,27 @@ export function barbell(sessions) {
 }
 
 // --- Line chart over time ---
-// points: [{ date, value, text }]; marks (optional): [{ date, value, good, text }] drawn as filled or hollow dots.
+// points: [{ date, value, text }]
 
 const charts = new Map();
 export const clearCharts = () => charts.clear();
 
-export function chart(id, { title, points, marks, format = fmt, note, target, head = 'Value' }) {
+export function chart(id, { title, points, format = fmt, head = 'Value' }) {
   if (!points.length) return '';
-  charts.set(id, { points, marks, format, target });
+  charts.set(id, { points, format });
   const last = points.at(-1);
   return h`<figure class="chart">
     <figcaption>${title}<strong>${last.text ?? format(last.value)}</strong></figcaption>
     <div class="plot" id="chart-${id}" data-chart="${id}" tabindex="0" role="img" aria-label="${title}. ${points.length} points, latest ${last.text ?? format(last.value)}. Use the arrow keys to read each point."></div>
-    ${note && h`<p class="small">${note}</p>`}
     <details><summary>Show as table</summary><table><thead><tr><th>Date</th><th>${head}</th></tr></thead>
-      <tbody>${[...(marks ?? points)].reverse().slice(0, 60).map((p) => h`<tr><td>${shortDate(p.date)}</td><td>${p.text ?? format(p.value)}</td></tr>`)}</tbody></table></details>
+      <tbody>${[...points].reverse().slice(0, 60).map((p) => h`<tr><td>${shortDate(p.date)}</td><td>${p.text ?? format(p.value)}</td></tr>`)}</tbody></table></details>
   </figure>`;
 }
 
 const parts = (key) => { const [y, m, d] = key.split('-').map(Number); return new Date(y, m - 1, d); };
 export const shortDate = (key) => parts(key).toLocaleDateString('en-GB', { day: 'numeric', month: 'short', year: 'numeric' });
 export const longDate = (key) => parts(key).toLocaleDateString('en-GB', { weekday: 'short', day: 'numeric', month: 'short' });
-export const monthName = (key) => parts(key).toLocaleDateString('en-GB', { month: 'long', year: 'numeric' });
+export const weekRange = (start, end) => `${parts(start).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })} - ${shortDate(end)}`;
 
 function ticks(lo, hi) {
   const step0 = (hi - lo) / 3;
@@ -78,9 +82,10 @@ function draw(el) {
   const spec = charts.get(el.dataset.chart);
   const W = el.clientWidth;
   if (!spec || !W) return;
-  const { points, marks, format, target } = spec;
+  if (spec.weeks) return drawWeeks(el, spec, W);
+  const { points, format } = spec;
   const H = 190, L = 48, R = 12, T = 12, B = 26;
-  const values = [...points, ...(marks ?? [])].map((p) => p.value).concat(target ?? []);
+  const values = points.map((p) => p.value);
   let lo = Math.min(...values), hi = Math.max(...values);
   if (hi === lo) { lo = Math.max(0, lo - Math.max(1, lo * 0.1)); hi += Math.max(1, hi * 0.1); }
   const ys = ticks(lo, hi).filter((v) => v >= 0);
@@ -90,16 +95,15 @@ function draw(el) {
   const x = (p) => (span ? L + 8 + (daysBetween(first, p.date) / span) * (W - L - R - 16) : (L + W - R) / 2);
   const y = (v) => H - B - ((v - lo) / (hi - lo)) * (H - T - B);
   const day = (key) => esc(parts(key).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }));
-  const dots = marks ?? (points.length <= 40 ? points.map((p) => ({ ...p, good: true })) : []);
+  const dots = points.length <= 40 ? points : [];
   el.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">
     ${ys.map((v) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${L - 8}" y="${y(v) + 4}" text-anchor="end">${esc(format(v))}</text>`).join('')}
-    ${target ? `<line class="target" x1="${L}" x2="${W - R}" y1="${y(target)}" y2="${y(target)}"/>` : ''}
     <text x="${span ? L : (L + W - R) / 2}" y="${H - 6}" text-anchor="${span ? 'start' : 'middle'}">${day(first)}</text>${span ? `<text x="${W - R}" y="${H - 6}" text-anchor="end">${day(points.at(-1).date)}</text>` : ''}
     <polyline class="line" points="${points.map((p) => `${x(p)},${y(p.value)}`).join(' ')}"/>
-    ${dots.map((p) => `<circle class="${p.good ? 'dot' : 'dot hollow'}" cx="${x(p)}" cy="${y(p.value)}" r="4.5"/>`).join('')}
+    ${dots.map((p) => `<circle class="dot" cx="${x(p)}" cy="${y(p.value)}" r="4.5"/>`).join('')}
     <line class="cross" y1="${T}" y2="${H - B}" hidden/></svg><div class="tip" role="status" hidden></div>`;
 
-  const list = marks ?? points;
+  const list = points;
   const tip = el.querySelector('.tip'), cross = el.querySelector('.cross');
   let at = list.length;
   const show = (i) => {
@@ -126,6 +130,52 @@ function draw(el) {
     if (!move) return;
     e.preventDefault();
     show(Math.max(0, Math.min(list.length - 1, at + move)));
+  };
+}
+
+// --- The last 12 weeks: tap or drag to choose one ---
+// weeks: [{ start, value, text }]; onPick(index) runs when another week is chosen.
+export function weekChart(id, { weeks, chosen, format, label, onPick }) {
+  charts.set(id, { weeks, chosen, format, onPick });
+  return h`<div class="plot weeks" id="chart-${id}" data-chart="${id}" tabindex="0" role="slider" aria-label="${label}. Choose a week" aria-valuemin="1" aria-valuemax="${weeks.length}" aria-valuenow="${chosen + 1}" aria-valuetext="${weeks[chosen].text}"></div>`;
+}
+
+function drawWeeks(el, spec, W) {
+  const { weeks, chosen, format } = spec;
+  const H = 210, L = 10, R = 66, T = 14, B = 30;
+  const max = Math.max(...weeks.map((w) => w.value));
+  const ys = max > 0 ? ticks(0, max).filter((v, i, all) => i === 0 || all[i - 1] < max) : [0];
+  const top = ys.at(-1) || 1;
+  const x = (i) => L + (i / (weeks.length - 1)) * (W - L - R);
+  const y = (v) => H - B - (v / top) * (H - T - B);
+  const line = weeks.map((w, i) => `${x(i)},${y(w.value)}`).join(' ');
+  // Name each month under the first week that reaches into it.
+  const month = (w) => addDays(w.start, 6).slice(0, 7);
+  const months = weeks.map((w, i) => (i > 0 && month(w) !== month(weeks[i - 1]) ? `<text x="${Math.min(x(i), W - R)}" y="${H - 6}" text-anchor="middle">${esc(parts(`${month(w)}-01`).toLocaleDateString('en-GB', { month: 'short' }).toUpperCase())}</text>` : '')).join('');
+  el.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true"><defs><linearGradient id="fade" x1="0" y1="0" x2="0" y2="1"><stop class="fade-top" offset="0"/><stop class="fade-end" offset="1"/></linearGradient></defs>
+    ${ys.map((v) => `<line class="grid" x1="${L}" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${W}" y="${y(v) + 4}" text-anchor="end">${esc(format(v))}</text>`).join('')}${months}
+    <polygon fill="url(#fade)" points="${x(0)},${y(0)} ${line} ${x(weeks.length - 1)},${y(0)}"/>
+    <line class="marker" x1="${x(chosen)}" x2="${x(chosen)}" y1="${T}" y2="${H - B}"/><polyline class="line" points="${line}"/>
+    <circle class="halo" cx="${x(chosen)}" cy="${y(weeks[chosen].value)}" r="11"/>
+    ${weeks.map((w, i) => `<circle class="${i === chosen ? 'dot' : 'dot hollow'}" cx="${x(i)}" cy="${y(w.value)}" r="4.5"/>`).join('')}</svg>`;
+  const pick = (i) => {
+    const next = Math.max(0, Math.min(weeks.length - 1, i));
+    if (next === spec.chosen) return;
+    spec.chosen = next;
+    el.setAttribute('aria-valuenow', next + 1);
+    el.setAttribute('aria-valuetext', weeks[next].text);
+    drawWeeks(el, spec, W);
+    spec.onPick(next);
+  };
+  el.onpointerdown = el.onpointermove = (e) => {
+    if (e.type === 'pointermove' && !e.buttons) return;
+    pick(Math.round(((e.clientX - el.getBoundingClientRect().left - L) / (W - L - R)) * (weeks.length - 1)));
+  };
+  el.onkeydown = (e) => {
+    const move = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+    if (!move) return;
+    e.preventDefault();
+    pick(spec.chosen + move);
   };
 }
 

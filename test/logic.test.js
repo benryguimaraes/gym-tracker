@@ -2,6 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import * as L from '../docs/logic.js';
 import { STARTERS, mergeExercises } from '../docs/exercises.js';
+import { COOKING, FOODS, estimate, findFoods, grams, quantity, step } from '../docs/foods.js';
+import { TUTORIALS } from '../docs/tutorials.js';
 
 const lift = (id, date, sets, extra = {}) => ({
   id, date, items: [{ ex: 'bench', type: 'weight', sets: sets.map(([kg, reps, warm]) => ({ kg, reps, warm })) }], ...extra,
@@ -118,4 +120,94 @@ test('65 starter exercises with unique ids, which can be renamed or hidden', () 
   assert.equal(all.size, 66);
   assert.equal(all.get('plank').type, 'time');
   assert.equal(all.get('plank').name, 'My plank');
+});
+
+test('body weight sets count reps, and an added weight later is not compared with them', () => {
+  const squat = (id, date, kg, reps, bw) => ({ id, date, items: [{ ex: 'squat', type: 'weight', bw, sets: [{ kg, reps }] }] });
+  const r = L.records([squat('a', '2026-12-01', 0, 10, true), squat('b', '2026-12-08', 0, 14, true), squat('c', '2026-12-15', 20, 8)]);
+  assert.deepEqual(r.news.b.map((x) => [x.kind, x.value]), [['reps', 14]]);
+  assert.equal(r.news.c, undefined);
+  assert.match(L.suggest(L.history([squat('a', '2026-12-01', 0, 12, true)], 'squat'), 'body').text, /harder version/);
+});
+
+test('weekly totals: 12 weeks, gym visits and cardio kept apart, across the new year', () => {
+  const list = [
+    { ...lift('a', '2026-12-28', [[60, 10], [100, 5, true]]), minutes: 50 },
+    { ...lift('b', '2027-01-03', [[50, 10]]) },
+    { ...lift('c', '2026-12-27', [[50, 10]]), minutes: 30 },
+    { ...run('d', '2027-01-02', 5, 1500), minutes: 40 },
+    { id: 'e', date: '2027-01-01', minutes: 60, items: [...lift('x', '', [[10, 10]]).items, { ex: 'stairs', type: 'cardiotime', sec: 600 }] },
+    lift('old', '2026-10-11', [[1, 1]]),
+  ];
+  const gym = L.weekly(list, '2027-01-02', 'gym');
+  assert.equal(gym.length, 12);
+  assert.equal(gym[0].start, '2026-10-12');
+  assert.deepEqual([gym.at(-1).start, gym.at(-1).end], ['2026-12-28', '2027-01-03']);
+  assert.deepEqual([gym.at(-1).workouts, gym.at(-1).sec, gym.at(-1).kg, gym.at(-1).untimed], [3, 6600, 1200, 1]);
+  assert.equal(gym.at(-2).sec, 1800);
+  assert.equal(gym.reduce((n, w) => n + w.workouts, 0), 4);
+  const cardio = L.weekly(list, '2027-01-02', 'cardio').at(-1);
+  assert.deepEqual([cardio.km, cardio.sec, cardio.paced], [5, 2100, 1500]);
+});
+
+test('streak achievements go to the first workout of each week', () => {
+  const s = ['2026-12-15', '2026-12-22', '2026-12-24', '2026-12-31', '2027-01-13'].map((date, i) => ({ id: `s${i}`, date }));
+  assert.deepEqual(L.streakNews(s), { s1: 2, s3: 3 });
+});
+
+test('durations read like 52m or 1h 5m', () => {
+  assert.deepEqual([3120, 3900, 1931, 0].map(L.duration), ['52m', '1h 5m', '32m 11s', '0m']);
+});
+
+test('meal estimates: pieces, serve size, cooking and sauces', () => {
+  const plate = [{ food: 'salmon', qty: 1, unit: 'fillet' }, { food: 'sweet-potato', qty: 0.5, unit: 'sweet potato' }];
+  // 150 g salmon at 206 kcal and 100 g sweet potato at 90 kcal
+  assert.deepEqual([estimate(plate).kcal, estimate(plate).protein], [400, 35]);
+  assert.equal(estimate(plate, 'average', 'baked').kcal, 450);
+  assert.ok(estimate(plate, 'small').kcal < 400 && estimate(plate, 'large').kcal > 400);
+  const oil = { food: 'olive-oil', qty: 1, unit: 'tbsp' };
+  assert.equal(estimate([...plate, oil], 'average', 'fried').kcal, estimate([...plate, oil]).kcal); // oil counted once
+  assert.ok(estimate([...plate, oil], 'average', 'deepfried').kcal > estimate([...plate, oil]).kcal);
+  assert.equal(grams({ food: 'salmon', qty: 200, unit: 'g' }, 'large'), 200);
+  assert.equal(grams({ food: 'white-rice', qty: 1, unit: 'cup' }, 'large'), 160);
+  assert.equal(estimate([{ name: 'Kimchi', kcal: 20, protein: 1 }, { food: 'gone', qty: 1, unit: 'x' }], 'large', 'fried').kcal, 20);
+});
+
+test('quantities step through quarters and halves', () => {
+  assert.deepEqual([1, 0.75, 0.25, 1.5].map((n) => step(n, false)), [0.75, 0.5, 0.25, 1]);
+  assert.deepEqual([0.5, 1, 1.5].map((n) => step(n, true)), [0.75, 1.5, 2]);
+  assert.deepEqual([0.5, 1, 1.5, 12].map(quantity), ['½', '1', '1½', '12']);
+});
+
+test('the food table is complete and searchable', () => {
+  assert.ok(FOODS.size > 150);
+  for (const f of FOODS.values()) {
+    assert.ok(f.kcal >= 0 && f.kcal <= 900 && f.protein <= 100 && Object.values(f.units).every((g) => g > 0), f.name);
+    assert.ok(f.protein * 4 <= f.kcal * 1.1 + 5, `${f.name}: more protein than its calories allow`);
+  }
+  const first = (text, kind = 'food') => findFoods(text, kind).map((f) => f.name);
+  assert.deepEqual(first('eggs').slice(0, 2), ['Egg', 'Egg white']);
+  assert.deepEqual(first('fries'), ['Hot chips']);
+  assert.deepEqual(first('sweet potatoes'), ['Sweet potato']);
+  assert.deepEqual(first('strawberry'), ['Strawberries']);
+  assert.ok(first('basil', 'extra').includes('Fresh herbs'));
+  assert.deepEqual(first('zzz'), []);
+  assert.equal(COOKING.none[1], 0);
+});
+
+test('every strength exercise has a tutorial', () => {
+  assert.deepEqual(STARTERS.filter((e) => e.group !== 'Cardio').map((e) => e.id).sort(), [...TUTORIALS.keys()].sort());
+});
+
+test('backups keep new meals, old meals with carbs and fat, and body weight sets', () => {
+  const meal = { date: '2026-12-20', name: 'Lunch', kcal: 500, protein: 30 };
+  const file = {
+    sessions: [{ id: 's', date: '2026-12-20', name: 'Legs', items: [{ ex: 'squat', name: 'Squat', type: 'weight', bw: true, sets: [{ w: { v: '', u: 'kg' }, kg: 0, reps: 10 }] }] }],
+    meals: [{ id: 'a', ...meal, carbs: 50, fat: 10 }, { id: 'b', ...meal, serve: 'large', cook: 'baked', parts: [{ food: 'salmon', qty: 1, unit: 'fillet' }, { name: 'Kimchi', kcal: 20, protein: 1 }] }, { id: 'c', ...meal, parts: [{ food: 'salmon' }] }],
+    savedMeals: [{ id: 'd', name: 'Toast', kcal: 200, protein: 8 }],
+  };
+  const r = L.readBackup(JSON.stringify(file));
+  assert.deepEqual(r.lists.meals.map((m) => m.id), ['a', 'b']);
+  assert.equal(r.lists.savedMeals.length, 1);
+  assert.deepEqual(r.lists.sessions, file.sessions);
 });

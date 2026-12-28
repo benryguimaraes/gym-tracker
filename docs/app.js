@@ -1,7 +1,9 @@
 import * as L from './logic.js';
 import { GROUPS, mergeExercises } from './exercises.js';
 import * as store from './store.js';
-import { barbell, chart, clearCharts, drawCharts, h, icons, longDate, monthName, shortDate } from './ui.js';
+import { COOKING, FOODS, SERVES, estimate, findFoods, grams, quantity, step } from './foods.js';
+import { TUTORIALS } from './tutorials.js';
+import { barbell, chart, clearCharts, drawCharts, h, icons, longDate, shortDate, weekChart, weekRange } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 const LIVE = 'gym.live';
@@ -12,8 +14,8 @@ const S = {
   stack: [{ name: 'home' }],
   live: store.local.get(LIVE), // the workout in progress, also kept in this browser
   form: null, // the past workout, routine, meal... being edited
-  picker: null, // { search, group } while choosing an exercise
-  foodDay: null, month: null, day: null, lift: null, cardio: null, part: 'lifts',
+  picker: null, // { search, foods } while choosing an exercise, food or sauce
+  foodDay: null, week: null, kind: 'gym', part: 'week', howSearch: '',
 };
 let problem = '';
 let drawn = '';
@@ -31,7 +33,8 @@ function go(name, extra = {}) {
 function back() {
   problem = '';
   S.picker = null;
-  if (S.stack.length > 1) S.stack.pop();
+  const left = S.stack.length > 1 ? S.stack.pop() : {};
+  if (left.under) Object.assign(S, left.under); // return to what was being edited
   render();
   scrollTo(0, 0);
 }
@@ -50,6 +53,7 @@ const memo = (key, make) => (cache[key] ??= make());
 const sessions = () => memo('sessions', () => store.all('sessions').sort((a, b) => L.byTime(b, a)));
 const exercises = () => memo('exercises', () => mergeExercises(store.all('exercises')));
 const recs = () => memo('records', () => L.records(sessions()));
+const streaks = () => memo('streaks', () => L.streakNews(sessions()));
 const meals = () => memo('meals', () => store.all('meals'));
 const measurements = () => memo('measurements', () => store.all('measurements').sort(L.byTime));
 const routines = () => memo('routines', () => store.all('routines').sort((a, b) => a.name.localeCompare(b.name)));
@@ -182,20 +186,33 @@ const screens = {
       <div class="row"><button class="square" data-do="foodDay" data-arg="${L.addDays(date, -1)}" aria-label="Previous day">${icons.back}</button><strong class="grow" style="text-align:center">${date === today() ? 'Today' : longDate(date)}</strong>
         <button class="square" data-do="foodDay" data-arg="${L.addDays(date, 1)}" aria-label="Next day" ${date >= today() ? h`disabled` : ''}>${icons.next}</button></div>
       ${meter('Calories', t.kcal, aim?.kcal, 'kcal')}${meter('Protein', t.protein, aim?.protein, 'g')}
-      <p class="small">Carbs ${L.fmt(t.carbs, 0)} g · Fat ${L.fmt(t.fat, 0)} g</p>
       <div class="stack"><button class="primary" data-do="newMeal">Add meal</button></div>
       ${list.length ? h`<ul class="list">${list.map((m) => h`<li><button class="item" data-do="editMeal" data-arg="${m.id}"><strong>${m.name}</strong><span class="small">${m.estimated ? 'About ' : ''}${L.fmt(m.kcal, 0)} kcal · ${L.fmt(m.protein, 0)} g protein</span></button></li>`)}</ul>` : none('No meals logged for this day.')}
       ${saved.length > 0 && h`<h2>Saved meals</h2><ul class="list">${saved.map((m) => h`<li class="row"><span class="item grow"><strong>${m.name}</strong><span class="small">${L.fmt(m.kcal, 0)} kcal · ${L.fmt(m.protein, 0)} g protein</span></span>
         <button class="link" data-do="quickMeal" data-arg="${m.id}" aria-label="Add ${m.name}">Add</button><button class="square" data-do="deleteSaved" data-arg="${m.id}" aria-label="Remove ${m.name} from saved meals">${icons.close}</button></li>`)}</ul>`}
       <h2>Daily targets</h2><p>${aim ? `${L.fmt(aim.kcal, 0)} kcal and ${L.fmt(aim.protein, 0)} g protein` : 'Log your body weight for a suggestion, or set your own.'}</p>
-      <button class="link" data-do="editTargets">Change targets</button>`;
+      <button class="link" data-do="editTargets">Change targets</button>${!bodyWeight() && h`<button class="link" data-do="newMeasure">Log body weight</button>`}`;
   },
 
   meal() {
     const m = S.form;
+    const parts = m.parts.map((p, i) => ({ p, i }));
+    const isSauce = ({ p }) => (p.food ? FOODS.get(p.food)?.kind : p.kind) === 'extra';
+    const list = (rows) => rows.length > 0 && h`<ul class="list">${rows.map(({ p, i }) => partRow(p, i))}</ul>`;
     return h`${header(m.saved ? 'Edit meal' : 'Add meal')}
-      <div class="stack">${field('Name', 'name', m.name)}<div class="fields">${field('Calories (kcal)', 'kcal', m.kcal, 'num')}${field('Protein (g)', 'protein', m.protein, 'num')}${field('Carbs (g)', 'carbs', m.carbs, 'num')}${field('Fat (g)', 'fat', m.fat, 'num')}</div>
-        <label class="check"><input type="checkbox" id="f-keep" data-in="keep" ${m.keep ? h`checked` : ''}>Save for quick adding</label>${m.saved && confirmButton('deleteMeal', 'Delete meal')}</div>${issue()}
+      ${segments('mealMode', [['', 'Estimate for me'], ['manual', 'I know the numbers']], m.manual ? 'manual' : '')}
+      <div class="stack">${field(m.manual ? 'Meal name' : 'Meal name (optional)', 'name', m.name)}</div>
+      ${m.manual ? h`<div class="fields">${field('Calories (kcal)', 'kcal', m.kcal, 'num')}${field('Protein (g)', 'protein', m.protein, 'num')}</div>` : h`
+        <h2>Serve size</h2>${segments('serve', Object.entries(SERVES).map(([id, [name]]) => [id, name]), m.serve)}
+        <p class="small">How big the pieces were, such as a small or large fillet. Cups, spoons and grams stay the same.</p>
+        <h2>Ingredients</h2>${list(parts.filter((x) => !isSauce(x)))}
+        <div class="stack"><button class="second" data-do="pickFood" data-arg="food">Add ingredient</button></div>
+        <h2>Sauces, oils and herbs</h2>${list(parts.filter(isSauce))}
+        <div class="stack"><button class="second" data-do="pickFood" data-arg="extra">Add sauce, oil or herb</button></div>
+        <h2>How it was cooked</h2><label>Main cooking method<select id="f-cook" data-do="cook">${Object.entries(COOKING).map(([id, [name]]) => h`<option value="${id}" ${id === m.cook ? h`selected` : ''}>${name}</option>`)}</select></label>
+        <p class="small">Allows for the oil this usually adds. If you add oil or butter above, that’s counted instead, except for deep frying.</p>
+        <section class="estimate" id="estimate" role="status">${estimateText()}</section>`}
+      <div class="stack"><label class="check"><input type="checkbox" id="f-keep" data-in="keep" ${m.keep ? h`checked` : ''}>Save for quick adding</label>${m.saved && confirmButton('deleteMeal', 'Delete meal')}</div>${issue()}
       <div class="actions"><div><button class="second" data-do="back">Cancel</button><button class="primary" data-do="saveMeal">Save</button></div></div>`;
   },
 
@@ -208,11 +225,16 @@ const screens = {
   },
 
   progress() {
-    const n = L.streak(sessions(), today());
-    const parts = { lifts: liftProgress, cardio: cardioProgress, body: bodyProgress, food: foodProgress };
-    return h`${header('Progress')}
-      <section class="streak"><strong>${n}</strong><span>week${n === 1 ? '' : 's'} in a row with at least one session</span></section>
-      ${calendar()}<h2>Trends</h2>${segments('part', [['lifts', 'Lifts'], ['cardio', 'Cardio'], ['body', 'Body'], ['food', 'Food']], S.part)}${parts[S.part]()}`;
+    const tabs = [['week', 'Progress', icons.week], ['activities', 'Activities', icons.activities]];
+    return h`<div class="toptabs">${tabs.map(([id, name, icon]) => h`<button data-do="part" data-arg="${id}" aria-pressed="${S.part === id}">${icon}${name}</button>`)}</div>
+      ${S.part === 'week' ? weekCard() : activities()}`;
+  },
+
+  body() {
+    const list = measurements();
+    return h`${header('Body measurements')}<div class="stack"><button class="primary" data-do="newMeasure">Add measurement</button></div>${!list.length && none('Track body weight, waist and more over time.')}
+      ${MEASURES.map(([key, name, kind]) => chart(key, { title: name, head: name, points: list.filter((m) => measured(m, key)).map((m) => ({ date: m.date, value: measured(m, key), text: `${L.fmt(measured(m, key))} ${L.UNITS[kind][0]}` })) }))}
+      ${list.length > 0 && h`<h2>Entries</h2><ul class="list">${[...list].reverse().slice(0, 30).map((m) => h`<li><button class="item" data-do="editMeasure" data-arg="${m.id}"><strong>${shortDate(m.date)}</strong><span class="small">${MEASURES.filter(([k]) => measured(m, k)).map(([k, name, kind]) => `${name} ${L.fmt(measured(m, k))} ${L.UNITS[kind][0]}`).join(' · ')}</span></button></li>`)}</ul>`}`;
   },
 
   measure() {
@@ -222,27 +244,34 @@ const screens = {
       <div class="actions"><div><button class="second" data-do="back">Cancel</button><button class="primary" data-do="saveMeasure">Save</button></div></div>`;
   },
 
-  coach() {
-    const since = L.addDays(today(), -27);
-    const recent = new Map();
-    for (const s of sessions()) if (s.date >= since) for (const i of s.items) if (!recent.has(i.ex)) recent.set(i.ex, i);
-    const tips = [...recent.values()].map((i) => ({ i, tip: L.suggest(L.history(sessions(), i.ex), i.type) })).filter((x) => x.tip);
-    return h`${header('Coach')}${segments('goal', Object.entries(L.GOALS).map(([id, g]) => [id, g.name]), goal())}
-      <p>${L.GOALS[goal()].note}. Aim for ${L.LOW} to ${L.HIGH} reps per set.</p>
-      <h2>Next time you train</h2>
-      ${tips.length ? h`<ul class="list">${tips.map(({ i, tip }) => h`<li class="item"><strong>${exName(i.ex, i.name)}</strong>${tip.text}<span class="small">${tip.why}</span></li>`)}</ul>` : none('Log a strength workout to get suggestions.')}
-      <p class="small">General fitness guidance, not medical advice. Stop if something hurts, and see a professional if it continues.</p>`;
+  tutorials() {
+    return h`${header('Tutorials')}<label>Search exercises<input id="how-search" data-in="howSearch" autocomplete="off" value="${S.howSearch}"></label>
+      <div id="how-results">${tutorialList()}</div>`;
+  },
+
+  tutorial() {
+    const { id } = screen();
+    const how = TUTORIALS.get(id);
+    return h`${header(exName(id))}
+      <div class="steps">${[how.first, how.second].map((text, i) => h`<figure><img src="${how.pictures[i]}" width="460" height="460" alt="${exName(id)}, position ${i + 1}"><figcaption><b>${i + 1}</b><span>${text}</span></figcaption></figure>`)}</div>
+      <h2>Tips</h2><ul class="tips">${how.tips.map((tip) => h`<li>${tip}</li>`)}</ul>
+      <p class="small">General guidance, not medical advice. Stop if something hurts, and see a professional if it continues.</p>`;
   },
 
   settings() {
     return h`${header('Settings')}
+      <h2>Your goal</h2>${segments('goal', Object.entries(L.GOALS).map(([id, g]) => [id, g.name]), goal())}
+      <p class="small">${L.GOALS[goal()].note}. Aim for ${L.LOW} to ${L.HIGH} reps per set. Your goal also sets the suggested food targets.</p>
+      <h2>Body measurements</h2><button class="second" data-do="go" data-arg="body">Body weight and measurements</button>
+      <h2>Rest between sets</h2>
       <label class="check"><input type="checkbox" id="f-rest" data-do="toggleRest" ${store.setting('rest', true) ? h`checked` : ''}>Show rest countdown between sets</label>
       <p class="small">Silent and on screen only, so your music and videos keep playing.</p>
       <h2>Your exercises</h2><button class="second" data-do="go" data-arg="exercises">Add, rename or hide exercises</button>
       <h2>Backup</h2><p>Everything is stored only on this phone. Deleting the app or losing the phone deletes it, so save a backup now and then, for example to iCloud Drive.</p>
       <p class="small">${store.setting('backup', null) ? `Last backup: ${shortDate(store.setting('backup'))}` : 'No backup yet.'}</p>
       <div class="stack"><button class="primary" data-do="backup">Back up my data</button><button class="second" data-do="chooseBackup">Restore from a backup</button></div>${issue()}
-      <p class="small">Restoring adds to what’s here. It also reads files exported from the earlier version in Claude.</p>`;
+      <p class="small">Restoring adds to what’s here. It also reads files exported from the earlier version in Claude.</p>
+      <h2>Credits</h2><p class="small">Exercise drawings adapted from <a href="https://github.com/everkinetic/data">Everkinetic</a> and <a href="https://github.com/bryllim/workout-guide">Workout Guide</a>, under <a href="https://creativecommons.org/licenses/by-sa/4.0/">CC BY-SA 4.0</a>.</p>`;
   },
 
   exercises() {
@@ -253,7 +282,7 @@ const screens = {
 
   exercise() {
     const f = S.form;
-    const kinds = [['weight', 'Weight and reps'], ['body', 'Body weight, with optional added weight'], ['time', 'Time held'], ['cardio', 'Cardio: time and distance'], ['cardiotime', 'Cardio: time only']];
+    const kinds = [['weight', 'Weight and reps'], ['body', 'Body weight and reps'], ['time', 'Time held'], ['cardio', 'Cardio: time and distance'], ['cardiotime', 'Cardio: time only']];
     return h`${header(f.saved ? 'Edit exercise' : 'New exercise')}<div class="stack">${field('Name', 'name', f.name)}
       ${f.saved ? h`<label class="check"><input type="checkbox" id="f-hidden" data-in="hidden" ${f.hidden ? h`checked` : ''}>Hide when adding exercises</label>` : h`<label>Group<select id="f-group" data-in="group">${GROUPS.map((g) => h`<option ${g === f.group ? h`selected` : ''}>${g}</option>`)}</select></label>
         <label>What to record<select id="f-type" data-in="type">${kinds.map(([id, name]) => h`<option value="${id}" ${id === f.type ? h`selected` : ''}>${name}</option>`)}</select></label>`}</div>${issue()}
@@ -261,18 +290,75 @@ const screens = {
   },
 };
 
+const PICKERS = { exercise: 'Add exercise', food: 'Add ingredient', extra: 'Add sauce, oil or herb' };
 function pickerScreen() {
-  return h`<div class="head"><button class="square" data-do="closePicker" aria-label="Back">${icons.back}</button><h1>Add exercise</h1></div>
-    <label>Search<input id="search" data-in="search" autocomplete="off" value="${S.picker.search}"></label><div id="results">${pickerResults()}</div>`;
+  return h`<div class="head"><button class="square" data-do="closePicker" aria-label="Back">${icons.back}</button><h1>${PICKERS[S.picker.foods ?? 'exercise']}</h1></div>
+    <label>Search<input id="search" data-in="search" autocomplete="off" value="${S.picker.search}"></label><div id="results">${S.picker.foods ? foodResults() : pickerResults()}</div>`;
 }
+const pickList = (groups, list, action) => groups.map((g) => {
+  const inGroup = list.filter((e) => e.group === g);
+  return inGroup.length > 0 && h`<h2>${g}</h2><ul class="list">${inGroup.map((e) => h`<li><button class="item" data-do="${action}" data-arg="${e.id}"><strong>${e.name}</strong></button></li>`)}</ul>`;
+});
 function pickerResults() {
-  const words = S.picker.search.toLowerCase().split(/\s+/).filter(Boolean);
-  const list = [...exercises().values()].filter((e) => !e.hidden && words.every((w) => `${e.name} ${e.group}`.toLowerCase().includes(w)));
-  if (!list.length) return h`<p class="empty">No match. You can add your own in Settings.</p>`;
+  const text = S.picker.search.trim();
+  const list = matching([...exercises().values()].filter((e) => !e.hidden), text);
+  return h`<div class="stack"><button class="second" data-do="newFromPicker">${text ? `Add “${text}” as a new exercise` : 'Add a new exercise'}</button></div>
+    ${!list.length && h`<p class="empty">No match in your exercises.</p>`}${pickList(GROUPS, list, 'addExercise')}`;
+}
+function foodResults() {
+  const text = S.picker.search.trim();
+  const list = findFoods(text, S.picker.foods);
+  return h`${!list.length && h`<p class="empty">No match in the food list.</p>`}${pickList([...new Set(list.map((f) => f.group))], list, 'addFood')}
+    <div class="stack"><button class="second" data-do="addOwnFood">${text ? `Add “${text}” with my own numbers` : 'Add something else with my own numbers'}</button></div>`;
+}
+function matching(list, text) {
+  const words = text.toLowerCase().split(/\s+/).filter(Boolean);
+  return list.filter((e) => words.every((w) => `${e.name} ${e.group}`.toLowerCase().includes(w)));
+}
+
+function tutorialList() {
+  const list = matching([...exercises().values()].filter((e) => TUTORIALS.has(e.id)), S.howSearch);
+  if (!list.length) return h`<p class="empty">No tutorial for that yet.</p>`;
   return GROUPS.map((g) => {
     const inGroup = list.filter((e) => e.group === g);
-    return inGroup.length > 0 && h`<h2>${g}</h2><ul class="list">${inGroup.map((e) => h`<li><button class="item" data-do="addExercise" data-arg="${e.id}"><strong>${e.name}</strong></button></li>`)}</ul>`;
+    return inGroup.length > 0 && h`<h2>${g}</h2><ul class="list">${inGroup.map((e) => h`<li><button class="item with-picture" data-do="tutorial" data-arg="${e.id}"><img src="${TUTORIALS.get(e.id).pictures[1]}" width="64" height="64" alt="" loading="lazy"><strong>${e.name}</strong>${icons.next}</button></li>`)}</ul>`;
   });
+}
+
+// --- Meals ---
+
+function partRow(p, i) {
+  const food = FOODS.get(p.food);
+  const own = !p.food;
+  const name = food?.name ?? p.name ?? 'Unknown food';
+  const remove = h`<button class="square" data-do="removePart" data-arg="${i}" aria-label="Remove ${name}">${icons.close}</button>`;
+  if (own) return h`<li class="part"><div class="row"><strong class="grow">${name}</strong>${remove}</div><div class="fields">${field('Calories (kcal)', `parts.${i}.kcal`, p.kcal, 'num')}${field('Protein (g)', `parts.${i}.protein`, p.protein, 'num')}</div></li>`;
+  return h`<li class="part"><div class="row"><div class="grow"><strong>${name}</strong><span class="small" data-shown="part-${i}">${partText(i)}</span></div>${remove}</div>
+    ${food && h`<div class="amount">${p.unit === 'g' ? h`<input id="part-${i}" data-in="parts.${i}.qty" inputmode="decimal" autocomplete="off" value="${p.qty}" aria-label="Grams of ${name}">`
+      : h`<button class="square" data-do="less" data-arg="${i}" aria-label="Less ${name}">${icons.minus}</button><strong class="num">${quantity(p.qty)}</strong><button class="square" data-do="more1" data-arg="${i}" aria-label="More ${name}">${icons.plus}</button>`}
+      <select data-do="foodUnit" data-arg="${i}" id="unit-${i}" aria-label="Unit for ${name}">${Object.keys(food.units).map((u) => h`<option value="${u}" ${u === p.unit ? h`selected` : ''}>${u === 'g' ? 'grams' : u}</option>`)}</select></div>`}</li>`;
+}
+const partNumbers = (p) => (p.unit === 'g' || !p.food ? { ...p, ...Object.fromEntries(['qty', 'kcal', 'protein'].filter((k) => k in p).map((k) => [k, L.parseNum(p[k]) ?? 0])) } : p);
+const mealEstimate = (f = S.form) => estimate(f.parts.map(partNumbers), f.serve, f.cook);
+function partText(i) {
+  const p = partNumbers(S.form.parts[i]);
+  const { kcal, protein } = mealEstimate().each[i];
+  const g = grams(p, S.form.serve);
+  return `${p.unit !== 'g' && g >= 1 ? `about ${L.fmt(g, 0)} g · ` : ''}${L.fmt(kcal, 0)} kcal · ${L.fmt(protein, 0)} g protein`;
+}
+function estimateText() {
+  if (!S.form.parts.length) return h`<p>Add what was in the meal to see an estimate.</p>`;
+  const { kcal, protein } = mealEstimate();
+  return h`<p>Estimate</p><strong>${L.fmt(kcal, 0)} kcal</strong><strong>${L.fmt(protein, 0)} g protein</strong><p class="small">A rough guide from typical foods. Brands and recipes vary.</p>`;
+}
+function showEstimate() {
+  $('estimate').innerHTML = h`${estimateText()}`;
+  for (const el of document.querySelectorAll('[data-shown^="part-"]')) el.textContent = partText(Number(el.dataset.shown.slice(5)));
+}
+function mealName(parts) {
+  const names = parts.map((p) => FOODS.get(p.food) ?? { ...p, kind: p.kind ?? 'food' }).filter((f, _, all) => f.kind === 'food' || all.length === 1).map((f) => f.name.split(',')[0]).slice(0, 3);
+  const text = names.map((n, i) => (i ? n.toLowerCase() : n));
+  return text.length > 1 ? `${text.slice(0, -1).join(', ')} and ${text.at(-1)}` : text[0] ?? 'Meal';
 }
 
 const moveButtons = (i, count) => h`<button class="square" data-do="moveUp" data-arg="${i}" aria-label="Move up" ${i === 0 ? h`disabled` : ''}>${icons.up}</button><button class="square" data-do="moveDown" data-arg="${i}" aria-label="Move down" ${i === count - 1 ? h`disabled` : ''}>${icons.down}</button><button class="square" data-do="removeItem" data-arg="${i}" aria-label="Remove exercise">${icons.close}</button>`;
@@ -287,7 +373,7 @@ function shown({ v, u } = {}, kind) {
 function exerciseCard(item, i, live) {
   const items = editing().items;
   const past = L.history(sessions().filter((s) => s.id !== editing().id), item.ex);
-  const tip = live && L.suggest(past, item.type);
+  const tip = live && L.suggest(past, item.bw ? 'body' : item.type);
   const last = past.at(-1);
   const lastText = last?.sets?.map((s) => (item.type === 'time' ? L.clock(s.sec) : `${s.kg ? `${L.fmt(s.kg)} kg × ` : ''}${s.reps}`)).join(', ');
   const top = h`<header><h3>${exName(item.ex, item.name)}</h3>${moveButtons(i, items.length)}</header>`;
@@ -301,19 +387,22 @@ function exerciseCard(item, i, live) {
       ${live && h`<button class="${item.done ? 'primary' : 'second'}" data-do="tickCardio" data-arg="${i}" aria-pressed="${Boolean(item.done)}">${item.done ? 'Done' : 'Mark as done'}</button>`}</section>`;
   }
   const timed = item.type === 'time';
+  const plain = timed || item.bw; // one number to type
+  const shape = plain ? 'timed' : live ? '' : 'past';
   let n = 0;
   return h`<section class="exercise">${top}
     ${live && (lastText || tip) && h`<p class="advice small">${lastText && `Last time: ${lastText}. `}${tip && h`<b>${tip.text}.</b> ${tip.why}`}</p>`}
-    <div class="set columns ${timed ? 'timed' : live ? '' : 'past'}"><span>Set</span><span>${timed ? 'Seconds' : item.type === 'body' ? 'Added weight' : 'Weight'}</span>${!timed && h`<span></span><span>Reps</span>`}<span></span></div>
+    ${!timed && h`<label class="check"><input type="checkbox" id="bw-${i}" data-do="bodyOnly" data-arg="${i}" ${item.bw ? h`checked` : ''}>Body weight only</label>`}
+    <div class="set columns ${shape}"><span>Set</span><span>${timed ? 'Seconds' : item.bw ? 'Reps' : item.type === 'body' ? 'Added weight' : 'Weight'}</span>${!plain && h`<span></span><span>Reps</span>`}<span></span></div>
     ${item.sets.map((s, j) => {
       const k = `items.${i}.sets.${j}`;
       const name = s.warm ? 'Warm-up' : `Set ${++n}`;
-      return h`<div class="set ${timed ? 'timed' : live ? '' : 'past'}"><button class="n ${s.warm ? 'warm' : ''}" data-do="warm" data-arg="${k}" aria-label="${name}. Switch between warm-up and working set">${s.warm ? 'Warm' : n}</button>
-        ${timed ? input(`${k}.sec`, s.sec, `${name} seconds`, 'numeric') : h`${input(`${k}.w.v`, s.w.v, `${name} weight`)}<button class="unit" data-do="unit" data-arg="${k}.w|weight" aria-label="Unit: ${s.w.u}. Change">${s.w.u}</button>${input(`${k}.reps`, s.reps, `${name} reps`, 'numeric')}`}
+      return h`<div class="set ${shape}"><button class="n ${s.warm ? 'warm' : ''}" data-do="warm" data-arg="${k}" aria-label="${name}. Switch between warm-up and working set">${s.warm ? 'Warm' : n}</button>
+        ${timed ? input(`${k}.sec`, s.sec, `${name} seconds`, 'numeric') : h`${!item.bw && h`${input(`${k}.w.v`, s.w.v, `${name} weight`)}<button class="unit" data-do="unit" data-arg="${k}.w|weight" aria-label="Unit: ${s.w.u}. Change">${s.w.u}</button>`}${input(`${k}.reps`, s.reps, `${name} reps`, 'numeric')}`}
         ${live ? h`<button class="tick" data-do="tick" data-arg="${k}" aria-pressed="${Boolean(s.done)}" aria-label="${name} done">${icons.tick}</button>` : h`<button class="square" data-do="removeSet" data-arg="${i}.${j}" aria-label="Remove ${name}">${icons.close}</button>`}</div>
-        ${!timed && h`<p class="converted" data-shown="${k}.w">${shown(s.w, 'weight')}</p>`}`;
+        ${!plain && h`<p class="converted" data-shown="${k}.w">${shown(s.w, 'weight')}</p>`}`;
     })}
-    <div class="row"><button class="link" data-do="addSet" data-arg="${i}">Add set</button>${live && item.sets.length > 1 && h`<button class="link" data-do="removeSet" data-arg="${i}.${item.sets.length - 1}">Remove last</button>`}</div></section>`;
+    <div class="row"><button class="link" data-do="addSet" data-arg="${i}">Add set</button>${live && item.sets.length > 1 && h`<button class="link" data-do="removeSet" data-arg="${i}.${item.sets.length - 1}">Remove last</button>`}<span class="grow"></span>${TUTORIALS.has(item.ex) && h`<button class="link" data-do="tutorial" data-arg="${item.ex}">How to do it</button>`}</div></section>`;
 }
 
 const seconds = (item) => {
@@ -326,91 +415,79 @@ function cardioText(item) {
   return [km && item.d.u !== 'km' && `${L.fmt(km, 2)} km`, p && `${L.clock(p)} per km`].filter(Boolean).join(' · ');
 }
 
-function calendar() {
-  const month = S.month ?? `${today().slice(0, 7)}-01`;
-  const next = L.addDays(month, 32).slice(0, 7) + '-01';
-  const days = L.daysBetween(month, next);
-  const trained = new Set(sessions().map((s) => s.date));
-  const onDay = S.day?.startsWith(month.slice(0, 7)) ? sessions().filter((s) => s.date === S.day) : [];
-  return h`<div class="row"><button class="square" data-do="month" data-arg="${L.addDays(month, -1).slice(0, 7)}-01" aria-label="Previous month">${icons.back}</button><strong class="grow" style="text-align:center">${monthName(month)}</strong><button class="square" data-do="month" data-arg="${next}" aria-label="Next month" ${next > today() ? h`disabled` : ''}>${icons.next}</button></div>
-    <div class="calendar">${['Mon', 'Tue', 'Wed', 'Thu', 'Fri', 'Sat', 'Sun'].map((d) => h`<span>${d}</span>`)}${Array.from({ length: L.weekday(month) }, () => h`<i></i>`)}
-      ${Array.from({ length: days }, (_, i) => {
-        const d = L.addDays(month, i);
-        return h`<button data-do="day" data-arg="${d}" class="${trained.has(d) ? 'trained' : ''} ${d === today() ? 'today' : ''}" aria-pressed="${d === S.day}" aria-label="${longDate(d)}${trained.has(d) ? ', trained' : ''}">${i + 1}</button>`;
-      })}</div>
-    ${S.day?.startsWith(month.slice(0, 7)) && (onDay.length ? sessionList(onDay) : h`<p class="empty">No session on ${longDate(S.day)}.</p>`)}`;
-}
-
-function chooser(action, wanted, chosen) {
-  const used = new Map();
-  for (const s of sessions()) for (const i of s.items) if (L.isCardio(i.type) === wanted && !used.has(i.ex)) used.set(i.ex, i);
-  if (!used.size) return null;
-  const pick = used.has(chosen) ? chosen : used.keys().next().value;
-  return { pick, type: used.get(pick).type, html: h`<label>Exercise<select id="choose" data-do="${action}">${[...used.values()].map((i) => h`<option value="${i.ex}" ${i.ex === pick ? h`selected` : ''}>${exName(i.ex, i.name)}</option>`)}</select></label>` };
-}
-
-function recordTable(cardio) {
-  const kinds = { weight: 'Heaviest', reps: 'Most reps', time: 'Longest', distance: 'Longest', pace: 'Best pace' };
-  const rows = Object.entries(recs().best).filter(([ex]) => L.isCardio(exercises().get(ex)?.type) === cardio)
-    .flatMap(([ex, marks]) => Object.entries(marks).filter(([kind]) => kind !== 'reps' || !marks.weight).map(([kind, r]) => ({ ex, kind, ...r })));
-  return rows.length > 0 && h`<h2>Records</h2><table><tbody>${rows.map((r) => h`<tr><td><strong>${exName(r.ex)}</strong><br><span class="small">${kinds[r.kind]}, ${shortDate(r.date)}</span></td><td>${recordText(r).split(': ').at(-1)}</td></tr>`)}</tbody></table>
-    ${cardio && h`<p class="small">Pace records count from 1 km.</p>`}`;
-}
-
-function liftProgress() {
-  const c = chooser('lift', false, S.lift);
-  if (!c) return none('Log a strength workout to see your progress.');
-  const past = L.history(sessions(), c.pick);
-  const points = (key) => past.map((p) => ({ date: p.date, value: p[key] }));
-  // One dot per weight per day: filled when every set at that weight was 8-12 reps.
-  const marks = past.flatMap((p) => [...new Set(p.sets.map((s) => s.kg ?? 0))].map((kg) => {
-    const sets = p.sets.filter((s) => (s.kg ?? 0) === kg);
-    return { date: p.date, value: kg, good: sets.every((s) => L.inRange(s.reps)), text: `${L.fmt(kg)} kg × ${sets.map((s) => s.reps).join(', ')}` };
-  }));
-  const weighted = past.some((p) => p.top > 0);
-  return h`<div class="stack">${c.html}</div>
-    ${c.type === 'time' ? chart('hold', { title: 'Longest hold', points: points('sec'), format: L.clock, head: 'Time' }) : h`
-      ${weighted && chart('weight', { title: 'Top weight', points: past.map((p) => ({ date: p.date, value: p.top, text: `${L.fmt(p.top)} kg` })), marks, head: 'Weight × reps', note: 'Each dot is a weight you used that day. Filled: every set was 8 to 12 reps. Hollow: some sets weren’t.' })}
-      ${weighted ? chart('volume', { title: 'Volume (weight × reps)', points: past.map((p) => ({ date: p.date, value: p.volume, text: `${L.fmt(p.volume, 0)} kg` })), format: (n) => L.fmt(n, 0), head: 'Volume' }) : ''}
-      ${c.type === 'body' && chart('reps', { title: 'Total reps', points: points('reps'), head: 'Reps' })}`}
-    ${recordTable(false)}`;
-}
-
-function cardioProgress() {
-  const c = chooser('cardioPick', true, S.cardio);
-  if (!c) return none('Log some cardio to see your progress.');
-  const past = L.history(sessions(), c.pick);
-  const far = past.filter((p) => p.km > 0);
-  const paced = past.filter((p) => p.pace);
-  return h`<div class="stack">${c.html}</div>
-    ${chart('distance', { title: 'Distance', points: far.map((p) => ({ date: p.date, value: p.km, text: `${L.fmt(p.km, 2)} km` })), head: 'Distance' })}
-    ${chart('pace', { title: 'Average pace', points: paced.map((p) => ({ date: p.date, value: p.pace, text: `${L.clock(p.pace)} /km` })), format: L.clock, note: 'Lower is faster.', head: 'Pace' })}
-    ${!far.length && chart('time', { title: 'Time', points: past.filter((p) => p.sec).map((p) => ({ date: p.date, value: p.sec })), format: L.clock, head: 'Time' })}${recordTable(true)}`;
-}
-
 const MEASURES = [['weight', 'Body weight', 'weight'], ['waist', 'Waist', 'length'], ['chest', 'Chest', 'length'], ['arms', 'Upper arm', 'length'], ['hips', 'Hips', 'length'], ['thighs', 'Thigh', 'length']];
 const measured = (m, key) => (key === 'weight' ? m.kg : m.cm?.[key]);
 
-function bodyProgress() {
-  const list = measurements();
-  return h`<div class="stack"><button class="primary" data-do="newMeasure">Add measurement</button></div>${!list.length && none('Track body weight, waist and more over time.')}
-    ${MEASURES.map(([key, name, kind]) => chart(key, { title: name, head: name, points: list.filter((m) => measured(m, key)).map((m) => ({ date: m.date, value: measured(m, key), text: `${L.fmt(measured(m, key))} ${L.UNITS[kind][0]}` })) }))}
-    ${list.length > 0 && h`<h2>Entries</h2><ul class="list">${[...list].reverse().slice(0, 30).map((m) => h`<li><button class="item" data-do="editMeasure" data-arg="${m.id}"><strong>${shortDate(m.date)}</strong><span class="small">${MEASURES.filter(([k]) => measured(m, k)).map(([k, name, kind]) => `${name} ${L.fmt(measured(m, k))} ${L.UNITS[kind][0]}`).join(' · ')}</span></button></li>`)}</ul>`}`;
+// --- Progress ---
+
+const WEEK_STATS = {
+  gym: (w) => [['Time', L.duration(w.sec)], ['Workouts', w.workouts], ['Weight lifted', `${L.fmt(w.kg, 0)} kg`]],
+  cardio: (w) => [['Distance', `${L.fmt(w.km, 2)} km`], ['Time', L.duration(w.sec)], ['Pace', w.km > 0 ? `${L.clock(w.paced / w.km)} /km` : '-']],
+};
+const stats = (rows) => h`<dl class="stats">${rows.map(([name, value]) => h`<div><dt>${name}</dt><dd>${value}</dd></div>`)}</dl>`;
+
+function weekHead(w) {
+  return h`<h2>${weekRange(w.start, w.end)}</h2>`;
+}
+const weekBody = (w) => h`${stats(WEEK_STATS[S.kind](w))}${w.untimed > 0 && h`<p class="small">${w.untimed === 1 ? '1 workout has' : `${w.untimed} workouts have`} no time logged. Open ${w.untimed === 1 ? 'it' : 'them'} in Activities to add it.</p>`}`;
+
+function weekCard() {
+  const weeks = L.weekly(sessions(), today(), S.kind);
+  const found = weeks.findIndex((w) => w.start === S.week);
+  const chosen = found < 0 ? weeks.length - 1 : found;
+  // Cardio without any distance, such as the stair climber, is charted by time.
+  const byKm = S.kind === 'cardio' && (weeks.some((w) => w.km > 0) || !weeks.some((w) => w.sec > 0));
+  const long = !byKm && Math.max(...weeks.map((w) => w.sec)) > 5400;
+  const text = (w) => `${weekRange(w.start, w.end)}: ${WEEK_STATS[S.kind](w).map(([name, value]) => `${name} ${value}`).join(', ')}`;
+  return h`<section class="weekly"><div class="row"><div class="grow" id="week-head">${weekHead(weeks[chosen])}</div>
+      <span class="pick">${S.kind === 'gym' ? icons.log : icons.activities}<select id="kind" data-do="kind" aria-label="Show">${[['gym', 'Gym'], ['cardio', 'Cardio']].map(([id, name]) => h`<option value="${id}" ${id === S.kind ? h`selected` : ''}>${name}</option>`)}</select>${icons.down}</span></div>
+    <div id="week-body" aria-live="polite">${weekBody(weeks[chosen])}</div>
+    <p class="past-weeks">Past 12 weeks</p>
+    ${weekChart('weeks', {
+      weeks: weeks.map((w) => ({ start: w.start, value: byKm ? w.km : w.sec / (long ? 3600 : 60), text: text(w) })),
+      chosen, label: byKm ? 'Distance per week' : 'Time per week',
+      format: (v) => `${L.fmt(v)} ${byKm ? 'km' : long ? 'h' : 'min'}`,
+      onPick(i) {
+        S.week = i === weeks.length - 1 ? null : weeks[i].start;
+        $('week-head').innerHTML = h`${weekHead(weeks[i])}`;
+        $('week-body').innerHTML = h`${weekBody(weeks[i])}`;
+      },
+    })}</section>`;
 }
 
-function foodProgress() {
-  const since = L.addDays(today(), -59);
-  const days = [...new Set(meals().filter((m) => m.date >= since).map((m) => m.date))].sort();
-  if (!days.length) return none('Log a few meals to see your trend.');
-  const points = (key, suffix) => days.map((d) => { const v = L.dayTotals(meals(), d)[key]; return { date: d, value: v, text: `${L.fmt(v, 0)} ${suffix}` }; });
-  const aim = target();
-  const line = aim ? 'Dashed line: your daily target. ' : '';
-  return h`${chart('kcal', { title: 'Calories per day', points: points('kcal', 'kcal'), target: aim?.kcal, format: (n) => L.fmt(n, 0), note: `${line}Days you logged in the last 60.`, head: 'Calories' })}${chart('protein', { title: 'Protein per day', points: points('protein', 'g'), target: aim?.protein, format: (n) => L.fmt(n, 0), head: 'Protein' })}`;
+function itemSummary(item) {
+  if (L.isCardio(item.type)) return [item.km > 0 && `${L.fmt(item.km, 2)} km`, L.duration(item.sec ?? 0)].filter(Boolean).join(' in ');
+  const sets = L.working(item);
+  if (!sets.length) return 'Warm-up only';
+  const count = `${sets.length} set${sets.length === 1 ? '' : 's'}`;
+  if (item.type === 'time') return `${count}, longest ${L.clock(Math.max(...sets.map((s) => s.sec)))}`;
+  const best = sets.reduce((a, b) => (b.kg > a.kg || (b.kg === a.kg && b.reps > a.reps) ? b : a));
+  return `${count}, best ${best.kg > 0 ? `${L.fmt(best.kg, 2)} kg × ${best.reps}` : `${best.reps} reps`}`;
+}
+
+function activity(s) {
+  const t = L.sessionTotals(s);
+  const start = s.start && L.dateKey(new Date(s.start)) === s.date ? ` at ${new Date(s.start).toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' })}` : '';
+  const cardio = s.items.every((i) => L.isCardio(i.type));
+  const pace = L.pace(s.items.reduce((n, i) => n + (i.km > 0 ? i.sec : 0), 0), t.km);
+  const rows = cardio ? [t.km > 0 && ['Distance', `${L.fmt(t.km, 2)} km`], pace && ['Pace', `${L.clock(pace)} /km`], ['Time', L.duration(t.sec)]]
+    : [['Time in gym', s.minutes ? L.duration(s.minutes * 60) : 'Not logged'], ['Sets', t.sets], t.kg > 0 && ['Weight lifted', `${L.fmt(t.kg, 0)} kg`]];
+  const wins = [...(recs().news[s.id] ?? []).map((r) => `New record: ${recordText(r)}`), streaks()[s.id] && `You reached a ${streaks()[s.id]} week streak`].filter(Boolean);
+  return h`<li class="activity"><p class="small">${shortDate(s.date)}${start}</p>
+    <div class="row"><h2 class="grow">${s.name}</h2><button class="link" data-do="editSession" data-arg="${s.id}" aria-label="Edit ${s.name}, ${shortDate(s.date)}">Edit</button></div>
+    ${stats(rows.filter(Boolean))}
+    ${wins.length > 0 && h`<ul class="wins">${wins.map((w) => h`<li>${icons.medal}<span>${w}</span></li>`)}</ul>`}
+    <table><tbody>${s.items.map((i) => h`<tr><td>${exName(i.ex, i.name)}</td><td>${itemSummary(i)}</td></tr>`)}</tbody></table>
+    ${s.note && h`<p class="note">${s.note}</p>`}</li>`;
+}
+function activities() {
+  const count = screen().more ?? 20;
+  return sessions().length ? h`<ul class="feed">${sessions().slice(0, count).map(activity)}</ul>${sessions().length > count && h`<button class="second" data-do="more">Show more</button>`}` : none('Your workouts will appear here.');
 }
 
 // --- Drawing ---
 
-const LISTS = new Set(['home', 'log', 'food', 'progress', 'coach', 'exercises']); // no typing here, so safe to redraw when data arrives
+const LISTS = new Set(['home', 'log', 'food', 'progress', 'body', 'exercises']); // no typing here, so safe to redraw when data arrives
 
 function render(quiet = false) {
   cache = {};
@@ -427,7 +504,7 @@ function render(quiet = false) {
   if (focus && $('main').querySelector(`#${CSS.escape(focus)}`)) $(focus).focus({ preventScroll: true });
   const root = S.stack[0].name;
   $('tabs').hidden = Boolean(S.picker) || $('main').classList.contains('editing');
-  $('tabs').innerHTML = [['home', 'Home'], ['log', 'Log'], ['food', 'Food'], ['progress', 'Progress'], ['coach', 'Coach']]
+  $('tabs').innerHTML = [['home', 'Home'], ['log', 'Log'], ['food', 'Food'], ['progress', 'Progress'], ['tutorials', 'Tutorials']]
     .map(([id, name]) => h`<button data-do="tab" data-arg="${id}" ${root === id ? h`aria-current="page"` : ''}>${icons[id]}${name}</button>`).join('');
   drawCharts();
   drawNotice();
@@ -491,12 +568,16 @@ const rememberUnit = (kind, u) => {
   if (store.status.phase === 'ready') store.saveSetting('units', { ...store.setting('units', {}), [kind]: u });
 };
 
+// Body weight only: no added weight on any set.
+const noWeight = (sets, type) => sets.every((s) => !s.kg) && (type === 'body' || sets.every((s) => String(s.w?.v ?? '') === ''));
+
 function newItem(ex, setCount) {
   const e = exercises().get(ex.ex ?? ex.id) ?? ex;
   const item = { ex: e.id ?? ex.ex, name: e.name, type: e.type };
   if (L.isCardio(e.type)) return { ...item, min: '', s: '', d: e.type === 'cardio' ? { v: '', u: unit('distance') } : null };
   // Start from what was done last time.
   const last = L.history(sessions(), item.ex).at(-1)?.sets ?? [];
+  if (e.type !== 'time') item.bw = last.length ? noWeight(last, e.type) : e.type === 'body';
   const count = setCount ?? (last.length || L.GOALS[goal()].sets);
   item.sets = Array.from({ length: count }, (_, i) => {
     const s = last[Math.min(i, last.length - 1)];
@@ -513,16 +594,17 @@ function begin(name, items = []) {
 }
 
 // Turns typed text into a saved set, or explains what's missing.
-function readSet(s, type) {
+function readSet(s, { type, bw }) {
   if (type === 'time') {
     const sec = L.parseNum(s.sec);
     return sec > 0 && sec <= 7200 ? { sec: Math.round(sec), warm: Boolean(s.warm) } : { error: 'Enter how many seconds you held it.' };
   }
   const reps = L.parseNum(s.reps);
   if (!Number.isInteger(reps) || reps < 1 || reps > 500) return { error: 'Enter the reps as a whole number.' };
+  if (bw) return { w: { v: '', u: s.w.u }, kg: 0, reps, warm: Boolean(s.warm) };
   const blank = String(s.w.v ?? '').trim() === '';
   const kg = blank && type === 'body' ? 0 : L.toMetric(s.w.v, s.w.u);
-  if (kg === null || kg > 1000) return { error: 'Enter the weight, or 0 for none.' };
+  if (kg === null || kg > 1000) return { error: blank ? 'Enter the weight, or tick Body weight only.' : 'Check the weight.' };
   return { w: { v: blank ? '' : String(s.w.v).trim(), u: s.w.u }, kg, reps, warm: Boolean(s.warm) };
 }
 function readCardio(item) {
@@ -550,13 +632,13 @@ function readItems(items, onlyDone) {
     const sets = [];
     for (const s of item.sets) {
       if (onlyDone && !s.done) continue;
-      const empty = item.type === 'time' ? s.sec === '' : s.reps === '' && String(s.w.v) === '';
+      const empty = item.type === 'time' ? s.sec === '' : s.reps === '' && (item.bw || String(s.w.v) === '');
       if (!onlyDone && empty) continue;
-      const r = readSet(s, item.type);
+      const r = readSet(s, item);
       if (r.error) return { error: `${common.name}: ${r.error}` };
       sets.push(r);
     }
-    if (sets.length) out.push({ ...common, sets });
+    if (sets.length) out.push({ ...common, ...(item.bw && { bw: true }), sets });
   }
   return { items: out };
 }
@@ -596,10 +678,21 @@ const act = {
   editSession(id) {
     const s = store.one('sessions', id);
     S.form = { ...structuredClone(s), saved: true };
-    for (const i of S.form.items) if (i.type === 'cardio') i.d ??= { v: '', u: 'km' };
+    for (const i of S.form.items) {
+      if (i.type === 'cardio') i.d ??= { v: '', u: 'km' };
+      else if (i.sets && i.type !== 'time') i.bw ??= noWeight(i.sets, i.type);
+    }
     go('past');
   },
   pick: () => { problem = ''; setS({ picker: { search: '' } }); scrollTo(0, 0); },
+  newFromPicker() {
+    // Set aside what's being edited; back() and saveExercise bring it back.
+    const under = { form: S.form, picker: S.picker };
+    const name = S.picker.search.trim();
+    S.form = { id: store.newId(), name: name.charAt(0).toUpperCase() + name.slice(1), group: 'Chest', type: 'weight' };
+    S.picker = null;
+    go('exercise', { under });
+  },
   closePicker: () => setS({ picker: null }),
   addExercise(id) {
     const e = exercises().get(id);
@@ -619,6 +712,7 @@ const act = {
     render();
   },
   removeSet(arg) { const [i, j] = arg.split('.'); editing().items[i].sets.splice(j, 1); render(); },
+  bodyOnly(i, el) { editing().items[i].bw = el.checked; render(); },
   warm(path) { const s = at(path); s.warm = !s.warm; render(); },
   unit(arg) {
     const [path, kind] = arg.split('|');
@@ -632,7 +726,7 @@ const act = {
     const s = at(path);
     problem = '';
     if (s.done) { s.done = false; return render(); }
-    const r = readSet(s, S.live.items[path.split('.')[1]].type);
+    const r = readSet(s, S.live.items[path.split('.')[1]]);
     if (r.error) return toast(r.error);
     s.done = true;
     if (store.setting('rest', true) && !s.warm) {
@@ -704,28 +798,72 @@ const act = {
 
   // Food
   foodDay: (d) => setS({ foodDay: d >= today() ? null : d }),
-  newMeal() { S.form = { id: store.newId(), date: S.foodDay ?? today(), name: '' }; go('meal'); },
-  editMeal(id) { S.form = { ...store.one('meals', id), saved: true }; go('meal'); },
+  newMeal() { S.form = { id: store.newId(), date: S.foodDay ?? today(), name: '', serve: 'average', cook: 'none', parts: [] }; go('meal'); },
+  editMeal(id) {
+    const m = structuredClone(store.one('meals', id));
+    S.form = { serve: 'average', cook: 'none', ...m, parts: m.parts ?? [], manual: !m.parts?.length, saved: true };
+    go('meal');
+  },
+  mealMode(mode) {
+    const f = S.form;
+    if (mode && !f.manual && f.parts.length) Object.assign(f, mealEstimate()); // start from the estimate
+    f.manual = Boolean(mode);
+    render();
+  },
+  serve(id) { S.form.serve = id; render(); },
+  cook(_, el) { S.form.cook = el.value; render(); },
+  pickFood(kind) { problem = ''; setS({ picker: { search: '', foods: kind } }); scrollTo(0, 0); },
+  addPart(part) {
+    S.form.parts.push(part);
+    S.picker = null;
+    render();
+    document.querySelector(`[data-do="removePart"][data-arg="${S.form.parts.length - 1}"]`)?.scrollIntoView({ block: 'center' });
+  },
+  addFood(id) { const unit = Object.keys(FOODS.get(id).units)[0]; act.addPart({ food: id, qty: unit === 'g' ? 100 : 1, unit }); },
+  addOwnFood() {
+    const name = S.picker.search.trim() || (S.picker.foods === 'extra' ? 'Other sauce' : 'Other ingredient');
+    act.addPart({ name: name.charAt(0).toUpperCase() + name.slice(1), kind: S.picker.foods, kcal: '', protein: '' });
+  },
+  removePart(i) { S.form.parts.splice(i, 1); render(); },
+  less(i) { const p = S.form.parts[i]; p.qty = step(p.qty, false); render(); },
+  more1(i) { const p = S.form.parts[i]; p.qty = step(p.qty, true); render(); },
+  foodUnit(i, el) {
+    const p = S.form.parts[i];
+    // Keep the amount when switching to grams; otherwise start again from one.
+    if (el.value === 'g') p.qty = Math.round(grams(p, S.form.serve)); else if (p.unit === 'g') p.qty = 1;
+    p.unit = el.value;
+    render();
+  },
   saveMeal() {
     const f = S.form;
-    const out = { name: f.name?.trim() };
-    if (!out.name) return fail('Give the meal a name.');
-    for (const [key, label] of [['kcal', 'calories'], ['protein', 'protein'], ['carbs', 'carbs'], ['fat', 'fat']]) {
-      const blank = String(f[key] ?? '').trim() === '';
-      const n = blank ? (key === 'kcal' ? null : 0) : L.parseNum(f[key]);
-      if (n === null || n > 10000) return fail(`Enter the ${label} as a number.`);
-      out[key] = Math.round(n);
+    let out;
+    if (f.manual) {
+      const kcal = L.parseNum(f.kcal), protein = String(f.protein ?? '').trim() === '' ? 0 : L.parseNum(f.protein);
+      if (!f.name?.trim()) return fail('Give the meal a name.');
+      if (kcal === null || kcal > 10000) return fail('Enter the calories as a number.');
+      if (protein === null || protein > 1000) return fail('Enter the protein as a number.');
+      out = { name: f.name.trim(), kcal: Math.round(kcal), protein: Math.round(protein) };
+    } else {
+      if (!f.parts.length) return fail('Add at least one ingredient.');
+      for (const p of f.parts) {
+        const name = FOODS.get(p.food)?.name ?? p.name;
+        if (p.unit === 'g' && !(L.parseNum(p.qty) > 0 && L.parseNum(p.qty) <= 5000)) return fail(`Enter how many grams of ${name.toLowerCase()}.`);
+        if (!p.food && (L.parseNum(p.kcal) === null || (String(p.protein).trim() !== '' && L.parseNum(p.protein) === null))) return fail(`Enter the calories and protein for ${name} as numbers.`);
+      }
+      const { kcal, protein } = mealEstimate();
+      const parts = f.parts.map(partNumbers);
+      out = { name: f.name?.trim() || mealName(parts), kcal, protein, serve: f.serve, cook: f.cook, parts };
     }
-    store.put('meals', { id: f.id, date: f.date, at: f.at ?? Date.now(), estimated: Boolean(f.estimated), ...out });
+    store.put('meals', { id: f.id, date: f.date, at: f.at ?? Date.now(), estimated: !f.manual, ...out });
     if (f.keep) store.put('savedMeals', { id: store.newId(), ...out });
     back();
   },
   deleteMeal: () => removeWithUndo('meals', S.form.id, 'Meal'),
   quickMeal(id) {
-    const { name, kcal, protein, carbs, fat } = store.one('savedMeals', id);
+    const { id: _, ...meal } = store.one('savedMeals', id);
     const added = store.newId();
-    store.put('meals', { id: added, date: S.foodDay ?? today(), at: Date.now(), name, kcal, protein, carbs, fat });
-    toast(`${name} added`, () => store.remove('meals', added));
+    store.put('meals', { id: added, ...meal, date: S.foodDay ?? today(), at: Date.now(), estimated: Boolean(meal.parts?.length) });
+    toast(`${meal.name} added`, () => store.remove('meals', added));
   },
   deleteSaved(id) { const old = store.one('savedMeals', id); store.remove('savedMeals', id); toast('Saved meal removed', () => store.put('savedMeals', old)); },
   editTargets() { S.form = { ...(target() ?? { kcal: '', protein: '' }) }; go('targets'); },
@@ -739,11 +877,8 @@ const act = {
   },
 
   // Progress
-  part: (part) => setS({ part }),
-  month: (month) => setS({ month, day: null }),
-  day: (day) => setS({ day: S.day === day ? null : day }),
-  lift: (_, el) => setS({ lift: el.value }),
-  cardioPick: (_, el) => setS({ cardio: el.value }),
+  part(part) { setS({ part }); scrollTo(0, 0); },
+  kind: (_, el) => setS({ kind: el.value }),
   newMeasure() { S.form = { id: store.newId(), date: today(), ...Object.fromEntries(MEASURES.map(([k, , kind]) => [k, { v: '', u: unit(kind) }])) }; go('measure'); },
   editMeasure(id) {
     const m = store.one('measurements', id);
@@ -775,17 +910,24 @@ const act = {
   },
   deleteMeasure: () => removeWithUndo('measurements', S.form.id, 'Measurement'),
 
-  // Coach
-  goal: (id) => { store.saveSetting('goal', id); },
+  tutorial: (id) => go('tutorial', { id }),
+
   // Settings
+  goal(id) { store.saveSetting('goal', id); render(); },
   toggleRest: (_, el) => { store.saveSetting('rest', el.checked); if (!el.checked && S.live) delete S.live.rest; },
   newExercise() { S.form = { id: store.newId(), name: '', group: 'Chest', type: 'weight' }; go('exercise'); },
   editExercise(id) { S.form = { ...exercises().get(id), saved: true }; go('exercise'); },
   saveExercise() {
     const { id, name, group, type, hidden } = S.form;
     if (!name.trim()) return fail('Give the exercise a name.');
-    store.put('exercises', { id, name: name.trim(), group, type, hidden: Boolean(hidden) });
+    const same = [...exercises().values()].find((e) => e.id !== id && e.name.toLowerCase() === name.trim().toLowerCase());
+    if (same) return fail(`You already have ${same.name}${same.hidden ? '. It’s hidden: you can show it again in Settings' : ''}.`);
+    const cardio = group === 'Cardio' || L.isCardio(type);
+    const kind = S.form.saved ? { group, type } : { group: cardio ? 'Cardio' : group, type: cardio && !L.isCardio(type) ? 'cardio' : type };
+    store.put('exercises', { id, name: name.trim(), ...kind, hidden: Boolean(hidden) });
+    const adding = Boolean(screen().under);
     back();
+    if (adding) act.addExercise(id);
   },
   async backup() {
     problem = '';
@@ -850,7 +992,12 @@ document.addEventListener('input', (e) => {
   if (!key) return;
   if (key === 'search') {
     S.picker.search = e.target.value;
-    $('results').innerHTML = h`${pickerResults()}`;
+    $('results').innerHTML = h`${S.picker.foods ? foodResults() : pickerResults()}`;
+    return;
+  }
+  if (key === 'howSearch') {
+    S.howSearch = e.target.value;
+    $('how-results').innerHTML = h`${tutorialList()}`;
     return;
   }
   if (screen().name === 'measure' && key !== 'date') S.form[key].v = e.target.value;
@@ -860,6 +1007,7 @@ document.addEventListener('input', (e) => {
   if (screen().name === 'measure') put(key, key === 'date' ? '' : shown(S.form[key], MEASURES.find(([k]) => k === key)[2]));
   else if (/\.w\.v$/.test(key)) put(key.slice(0, -2), shown(at(key.slice(0, -2)), 'weight'));
   else if (/^items\.\d+\.(min|s|d\.v)$/.test(key)) { const k = key.split('.').slice(0, 2).join('.'); put(k, cardioText(at(k))); }
+  if (screen().name === 'meal' && key.startsWith('parts.')) showEstimate();
   if (S.live) keepLive();
 });
 

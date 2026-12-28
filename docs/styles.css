@@ -39,6 +39,7 @@ button:disabled { opacity: .5; }
 .primary { background: var(--blue); color: #fff; width: 100%; min-height: 54px; font-size: 1.1rem; }
 .second { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); width: 100%; }
 .link { color: var(--blue-text); padding: 0 6px; }
+a { color: var(--blue-text); }
 .danger { color: var(--red); }
 .square { width: 44px; min-height: 44px; padding: 0; display: grid; place-items: center; flex: none; }
 .stack { display: grid; gap: 10px; margin: 14px 0; }
@@ -116,24 +117,67 @@ textarea { padding: 10px 12px; min-height: 84px; resize: vertical; }
 #rest i { position: absolute; left: 0; top: 0; height: 4px; background: #fff; }
 
 /* Progress */
-.streak { background: var(--yellow); color: #16181d; margin: 0 -16px 20px; padding: 14px 16px; display: flex; align-items: baseline; gap: 10px; }
-.streak strong { font: 700 3rem/1 "Barlow Condensed", Barlow, sans-serif; }
-.calendar { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); gap: 4px; text-align: center; }
-.calendar span { font-size: .88rem; color: var(--soft); padding: 4px 0; }
-.calendar button { padding: 0; min-height: 44px; border-radius: 50%; aspect-ratio: 1; max-height: 52px; margin: auto; width: min(100%, 52px); font-weight: 500; }
-.calendar .trained { background: var(--blue); color: #fff; font-weight: 700; }
-.calendar .today { box-shadow: inset 0 0 0 2px var(--soft); }
-.calendar [aria-pressed=true] { outline: 3px solid var(--ink); outline-offset: 1px; }
+.toptabs { display: flex; margin: calc(-1 * var(--top) - 16px) -16px 16px; padding: calc(var(--top) + 10px) 16px 0; background: var(--raised); border-bottom: 1px solid var(--line); position: sticky; top: 0; z-index: 1; }
+.toptabs button { flex: 1; border-radius: 0; min-height: 62px; padding: 4px 0 8px; display: grid; justify-items: center; align-content: end; gap: 2px; color: var(--soft); border-bottom: 3px solid transparent; }
+.toptabs [aria-pressed=true] { color: var(--ink); border-color: var(--blue-text); }
+.toptabs :focus-visible { outline-offset: -4px; }
+.weekly { background: var(--raised); border-radius: 18px; padding: 18px 16px; }
+.weekly h2 { margin: 0; font-size: 1.2rem; }
+.pick { display: flex; align-items: center; gap: 6px; flex: none; position: relative; font-weight: 600; }
+.pick select { field-sizing: content; -webkit-appearance: none; appearance: none; border: 0; background: none; width: auto; margin: 0 -32px 0 -34px; padding: 0 32px 0 34px; min-height: 44px; font-weight: 600; position: relative; z-index: 1; }
+.pick option { background: var(--raised); }
+.stats { display: flex; flex-wrap: wrap; gap: 10px 26px; margin: 12px 0; }
+.stats dt { font-size: .9rem; color: var(--soft); }
+.stats dd { margin: 0; font-size: 1.2rem; font-weight: 700; font-variant-numeric: tabular-nums; }
+.past-weeks { margin: 22px 0 6px; font-size: .95rem; }
+.feed { list-style: none; margin: 0 -16px; padding: 0; }
+.activity { background: var(--raised); padding: 16px; margin-bottom: 10px; }
+.activity > p { margin: 0; } .activity h2 { margin: 0; font-size: 1.4rem; overflow-wrap: anywhere; }
+.activity td:last-child { text-align: right; padding-right: 0; color: var(--soft); }
+.activity .note { margin-top: 12px; white-space: pre-line; overflow-wrap: anywhere; }
+.wins { list-style: none; margin: 14px 0; padding: 0; display: grid; gap: 6px; }
+.wins li { display: flex; align-items: center; gap: 10px; background: var(--yellow); color: #16181d; border-radius: 10px; padding: 10px 12px; font-weight: 600; }
+.wins .icon { flex: none; }
+
+/* Tutorials */
+.with-picture { display: flex; align-items: center; gap: 14px; padding: 8px 0; }
+.with-picture strong { flex: 1; }
+.with-picture img { border-radius: 10px; background: #fff; flex: none; }
+.steps { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
+.steps figure { margin: 0; }
+.steps img { width: 100%; height: auto; display: block; background: #fff; border-radius: 14px; }
+.steps figcaption { display: flex; gap: 8px; margin-top: 8px; }
+.steps b { font: 700 1.6rem/1 "Barlow Condensed", Barlow, sans-serif; color: var(--blue-text); }
+.tips { margin: 0; padding-left: 20px; } .tips li { margin: 6px 0; }
+
+/* Meals */
+.part { padding: 10px 0 12px; }
+.part .grow strong, .part .grow .small { display: block; }
+.amount { display: flex; align-items: center; gap: 6px; margin-top: 6px; }
+.amount .square { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
+.amount strong { min-width: 44px; text-align: center; font-size: 1.15rem; }
+.amount input:not([type=radio], [type=checkbox]) { width: 104px; margin: 0; flex: none; }
+.amount select { margin: 0 0 0 6px; flex: 1; }
+.estimate { background: var(--ink); color: var(--bg); border-radius: 14px; padding: 14px 16px; margin: 20px 0; }
+@media (prefers-color-scheme: dark) { .estimate { background: var(--raised); color: var(--ink); } }
+.estimate p { margin: 0; } .estimate .small { color: inherit; margin-top: 4px; }
+.estimate strong { font: 700 2rem/1.15 "Barlow Condensed", Barlow, sans-serif; margin-right: 18px; display: inline-block; }
+
+/* Charts */
 .chart { margin: 0 0 28px; }
 .chart figcaption { display: flex; justify-content: space-between; gap: 12px; font-weight: 600; }
 .plot { position: relative; touch-action: pan-y; min-height: 190px; }
 .plot svg { display: block; }
 .plot text { font: 500 13px Barlow, system-ui, sans-serif; fill: var(--soft); font-variant-numeric: tabular-nums; }
 .grid { stroke: var(--line); } .cross { stroke: var(--soft); }
-.target { stroke: var(--ink); stroke-dasharray: 5 5; }
 .line { fill: none; stroke: var(--blue); stroke-width: 2; stroke-linejoin: round; }
 .dot { fill: var(--blue); stroke: var(--bg); stroke-width: 2; }
 .dot.hollow { fill: var(--bg); stroke: var(--blue); }
+.weeks { min-height: 210px; cursor: pointer; -webkit-tap-highlight-color: transparent; }
+.weeks .dot { stroke: var(--blue); } .weeks .dot.hollow { fill: var(--raised); }
+.halo { fill: var(--blue); opacity: .25; }
+.marker { stroke: var(--ink); stroke-width: 2.5; }
+.fade-top { stop-color: var(--blue); stop-opacity: .45; } .fade-end { stop-color: var(--blue); stop-opacity: .04; }
 .tip { position: absolute; top: 0; background: var(--ink); color: var(--bg); border-radius: 8px; padding: 6px 10px; font-size: .9rem; pointer-events: none; max-width: 100%; }
 .tip strong { display: block; }
 summary { min-height: 44px; display: flex; align-items: center; color: var(--blue-text); font-weight: 600; cursor: pointer; }

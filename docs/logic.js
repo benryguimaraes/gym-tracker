@@ -26,6 +26,12 @@ export function clock(sec) {
   const ss = String(s % 60).padStart(2, '0');
   return h ? `${h}:${String(m).padStart(2, '0')}:${ss}` : `${m}:${ss}`;
 }
+export function duration(sec) {
+  const s = Math.max(0, Math.round(sec));
+  const hours = Math.floor(s / 3600), min = Math.floor((s % 3600) / 60);
+  if (hours) return `${hours}h ${min}m`;
+  return s % 60 ? `${min}m ${s % 60}s` : `${min}m`;
+}
 export const pace = (sec, km) => (sec > 0 && km > 0 ? sec / km : null);
 
 // --- Dates: 'YYYY-MM-DD' in the viewer's own calendar ---
@@ -69,6 +75,48 @@ export function streak(sessions, today) {
   return n;
 }
 
+// Sessions that extended the weekly streak, as { sessionId: weeks }. Only the first session of a week counts.
+export function streakNews(sessions) {
+  const out = {};
+  let week = null, n = 0;
+  for (const s of [...sessions].sort(byTime)) {
+    const w = weekStart(s.date);
+    if (w === week) continue;
+    n = week && addDays(week, 7) === w ? n + 1 : 1;
+    week = w;
+    if (n > 1) out[s.id] = n;
+  }
+  return out;
+}
+
+// Weekly totals, oldest first, ending with this week. kind: gym | cardio.
+// Gym time is the whole visit; cardio counts only the cardio itself, wherever it was logged.
+export function weekly(sessions, today, kind, count = 12) {
+  const start = addDays(weekStart(today), -7 * (count - 1));
+  const weeks = Array.from({ length: count }, (_, i) => ({ start: addDays(start, 7 * i), end: addDays(start, 7 * i + 6), workouts: 0, sec: 0, kg: 0, km: 0, paced: 0, untimed: 0 }));
+  for (const s of sessions) {
+    const week = weeks[Math.floor(daysBetween(start, s.date) / 7)];
+    if (!week) continue;
+    if (kind === 'gym') {
+      if (!s.items.some((i) => !isCardio(i.type))) continue;
+      week.workouts++;
+      week.sec += (s.minutes ?? 0) * 60;
+      week.kg += sessionTotals(s).kg;
+      if (!s.minutes) week.untimed++;
+      continue;
+    }
+    const cardio = s.items.filter((i) => isCardio(i.type));
+    if (!cardio.length) continue;
+    week.workouts++;
+    for (const i of cardio) {
+      week.sec += i.sec ?? 0;
+      week.km += i.km ?? 0;
+      if (i.km > 0) week.paced += i.sec ?? 0;
+    }
+  }
+  return weeks;
+}
+
 // Best marks per exercise, and which sessions set a new one.
 // The first time you do an exercise sets the baseline and isn't flagged as a new record.
 export function records(sessions) {
@@ -101,7 +149,7 @@ export function records(sessions) {
         if (item.type === 'time') { if (set.sec > 0) beat(item.ex, 'time', set.sec, more); }
         else if (!(set.reps > 0)) continue;
         else if (set.kg > 0) beat(item.ex, 'weight', set.kg, more, { reps: set.reps });
-        else if (item.type === 'body') beat(item.ex, 'reps', set.reps, more);
+        else if (item.type === 'body' || item.bw) beat(item.ex, 'reps', set.reps, more);
       }
     }
     if (found.size) news[s.id] = [...found.values()];
@@ -158,7 +206,7 @@ export function suggest(past, type) {
 
   if (last.sets.every((s) => s.reps >= HIGH)) {
     const kg = half(last.top + (last.top >= 20 || type === 'body' ? 2.5 : 1));
-    return { kind: 'up', kg, text: `Try ${fmt(kg)} kg${type === 'body' ? ' added' : ''}`, why: `Every set reached ${HIGH} reps last time.` };
+    return { kind: 'up', kg, text: last.top > 0 ? `Try ${fmt(kg)} kg${type === 'body' ? ' added' : ''}` : `Try a harder version, or add ${fmt(kg)} kg`, why: `Every set reached ${HIGH} reps last time.` };
   }
   if (short(last) && short(before)) {
     const kg = half(last.top * 0.95);
@@ -187,10 +235,11 @@ export function targets(goal, kg) {
 }
 
 export function dayTotals(meals, date) {
-  const out = { kcal: 0, protein: 0, carbs: 0, fat: 0, count: 0 };
+  const out = { kcal: 0, protein: 0, count: 0 };
   for (const m of meals) {
     if (m.date !== date) continue;
-    for (const k of ['kcal', 'protein', 'carbs', 'fat']) out[k] += m[k] ?? 0;
+    out.kcal += m.kcal;
+    out.protein += m.protein ?? 0;
     out.count++;
   }
   return out;
@@ -210,7 +259,8 @@ const isSet = (type) => (s) => isObj(s) && (type === 'time' ? isNum(s.sec) : isN
 const isItem = (i) => isObj(i) && isText(i.ex) && isText(i.name) && TYPES.has(i.type)
   && (isCardio(i.type) ? isNum(i.sec) && optional(isNum)(i.km) && optional(isTyped)(i.d) : Array.isArray(i.sets) && i.sets.every(isSet(i.type)));
 
-const FOOD = ['kcal', 'protein', 'carbs', 'fat'];
+const isPart = (p) => isObj(p) && (p.food === undefined ? isText(p.name) && isNum(p.kcal) && isNum(p.protein) : isText(p.food) && isText(p.unit) && isNum(p.qty));
+const isMeal = (m) => isText(m.name) && isNum(m.kcal) && isNum(m.protein) && optional((v) => Array.isArray(v) && v.every(isPart))(m.parts);
 const SETTINGS = {
   goal: (v) => Object.hasOwn(GOALS, v),
   rest: (v) => typeof v === 'boolean',
@@ -221,8 +271,8 @@ const CHECKS = {
   sessions: (s) => isDate(s.date) && isText(s.name) && optional(isNum)(s.start) && optional(isNum)(s.minutes) && optional(isText)(s.note) && Array.isArray(s.items) && s.items.every(isItem),
   routines: (r) => isText(r.name) && Array.isArray(r.items) && r.items.every((i) => isObj(i) && isText(i.ex) && isText(i.name) && TYPES.has(i.type) && isNum(i.sets)),
   exercises: (e) => isText(e.name) && isText(e.group) && TYPES.has(e.type),
-  meals: (m) => isDate(m.date) && isText(m.name) && FOOD.every((k) => isNum(m[k])),
-  savedMeals: (m) => isText(m.name) && FOOD.every((k) => isNum(m[k])),
+  meals: (m) => isDate(m.date) && isMeal(m),
+  savedMeals: isMeal,
   measurements: (m) => isDate(m.date) && optional(isNum)(m.kg) && isObj(m.typed) && Object.values(m.typed).every(isTyped) && isObj(m.cm) && Object.values(m.cm).every(isNum),
   settings: (s) => Object.hasOwn(SETTINGS, s.id) && SETTINGS[s.id](s.value),
 };
