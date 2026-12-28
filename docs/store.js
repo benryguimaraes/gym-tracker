@@ -1,5 +1,5 @@
 // Saved data, kept in this phone's browser database (IndexedDB). Nothing leaves the device.
-const LISTS = ['sessions', 'routines', 'exercises', 'meals', 'savedMeals', 'measurements', 'settings'];
+const LISTS = ['sessions', 'routines', 'exercises', 'foods', 'meals', 'savedMeals', 'measurements', 'settings'];
 
 // Small, quick-to-write storage for the workout in progress.
 export const local = {

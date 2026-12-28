@@ -1,7 +1,7 @@
 import * as L from './logic.js';
 import { GROUPS, mergeExercises } from './exercises.js';
 import * as store from './store.js';
-import { COOKING, FOODS, SERVES, estimate, findFoods, foodOf, grams, lists, loadLists, quantity, readRow, searchList, step } from './foods.js';
+import { COOKING, FOODS, SERVES, estimate, findFoods, foodOf, grams, indexNames, lists, loadLists, nameOf, quantity, readRow, searchList, step } from './foods.js';
 import { TUTORIALS } from './tutorials.js';
 import { barbell, chart, clearCharts, drawCharts, h, icons, longDate, shortDate, weekChart, weekRange } from './ui.js';
 
@@ -52,6 +52,9 @@ let cache = {};
 const memo = (key, make) => (cache[key] ??= make());
 const sessions = () => memo('sessions', () => store.all('sessions').sort((a, b) => L.byTime(b, a)));
 const exercises = () => memo('exercises', () => mergeExercises(store.all('exercises')));
+// Foods added, edited or deleted here. An edited food keeps the id of the one it replaces: a FOODS id, or 'products:Its Original Name'.
+const myFoods = () => memo('foods', () => new Map(store.all('foods').map((f) => [f.id, f])));
+const isListed = (id) => /^(foods|products):/.test(id);
 const recs = () => memo('records', () => L.records(sessions()));
 const streaks = () => memo('streaks', () => L.streakNews(sessions()));
 const meals = () => memo('meals', () => store.all('meals'));
@@ -293,6 +296,17 @@ const screens = {
       ${f.saved && h`${confirmButton('deleteExercise', 'Delete exercise')}<p class="small">Past workouts and routines keep a deleted exercise. You can restore it from Settings, under Your exercises.</p>`}</div>${issue()}
       <div class="actions"><div><button class="second" data-do="back">Cancel</button><button class="primary" data-do="saveExercise">Save</button></div></div>`;
   },
+
+  ingredient() {
+    const f = S.form;
+    const sizes = Object.keys(f.units);
+    return h`${header(f.saved ? 'Edit ingredient' : 'New ingredient')}<div class="stack">${field('Name', 'name', f.name)}</div>
+      <h2>Per 100 g or 100 ml</h2><div class="fields">${field('Calories (kcal)', 'kcal', f.kcal, 'num')}${field('Protein (g)', 'protein', f.protein, 'num')}</div>
+      <h2>Sizes</h2><p class="small">Optional. You can always enter grams instead.</p><div class="fields">${sizes.map((u) => field(`1 ${u} (g or ml)`, `units.${u}`, f.units[u], 'num'))}</div>
+      <div class="stack">${f.saved && h`${f.changed && h`<button class="second" data-do="resetIngredient">Undo my changes</button>`}${confirmButton('deleteIngredient', 'Delete ingredient')}
+        <p class="small">Meals already logged stay the same. You can restore a deleted ingredient at the bottom of the ingredient list.</p>`}</div>${issue()}
+      <div class="actions"><div><button class="second" data-do="back">Cancel</button><button class="primary" data-do="saveIngredient">Save</button></div></div>`;
+  },
 };
 
 const KINDS = { weight: 'Weight and reps', body: 'Body weight and reps', time: 'Time held', cardio: 'Cardio: time and distance', cardiotime: 'Cardio: time only' };
@@ -307,34 +321,60 @@ function pickerScreen() {
 }
 const pickList = (groups, list, action, edit) => groups.map((g) => {
   const inGroup = list.filter((e) => e.group === g);
-  return inGroup.length > 0 && h`<h2>${g}</h2><ul class="list">${inGroup.map((e) => h`<li class="row"><button class="item grow" data-do="${action}" data-arg="${e.id}"><strong>${e.name}</strong></button>${edit && h`<button class="link" data-do="editFromPicker" data-arg="${e.id}" aria-label="Edit ${e.name}">Edit</button>`}</li>`)}</ul>`;
+  return inGroup.length > 0 && h`<h2>${g}</h2><ul class="list">${inGroup.map((e) => h`<li class="row"><button class="item grow" data-do="${action}" data-arg="${e.id}"><strong>${e.name}</strong></button>${edit && h`<button class="link" data-do="${edit}" data-arg="${e.id}" aria-label="Edit ${e.name}">Edit</button>`}</li>`)}</ul>`;
 });
 function pickerResults() {
   const text = S.picker.search.trim();
   const list = matching([...exercises().values()].filter((e) => !e.hidden), text);
   return h`<div class="stack"><button class="second" data-do="newFromPicker">${text ? `Add “${text}” as a new exercise` : 'Add a new exercise'}</button></div>
-    ${!list.length && h`<p class="empty">No match in your exercises.</p>`}${pickList(GROUPS, list, 'addExercise', true)}`;
+    ${!list.length && h`<p class="empty">No match in your exercises.</p>`}${pickList(GROUPS, list, 'addExercise', 'editFromPicker')}`;
 }
 function foodResults() {
   const text = S.picker.search.trim();
-  const own = h`<div class="stack"><button class="second" data-do="addOwnFood">${text ? `Add “${text}” with my own numbers` : 'Add something else with my own numbers'}</button></div>`;
+  const kind = S.picker.foods;
+  const add = h`<div class="stack"><button class="second" data-do="newIngredient">${text ? `Add “${text}” as a new ingredient` : 'Add a new ingredient'}</button></div>`;
+  const own = h`<div class="stack"><button class="second" data-do="addOwnFood">${text ? `Add “${text}” just to this meal, with my own numbers` : 'Add something just to this meal, with my own numbers'}</button></div>`;
   const note = { loading: 'Loading the full food list…', failed: 'The full food list hasn’t downloaded yet. Connect to the internet, then open this again.' }[lists.state];
-  const common = findFoods(text, S.picker.foods);
+  const row = (action, arg, f) => h`<li class="row"><button class="item grow" data-do="${action}" data-arg="${arg}"><strong>${f.name}</strong><span class="small">${L.fmt(f.kcal, 0)} kcal · ${L.fmt(f.protein)} g protein per 100 g</span></button><button class="link" data-do="editIngredient" data-arg="${arg}" aria-label="Edit ${f.name}">Edit</button></li>`;
+
+  const matches = findFoods(text, kind);
+  const common = matches.filter((f) => !myFoods().has(f.id));
+  // Products are offered as either an ingredient or a sauce, so changes to them show in both places.
+  const mine = findMine(text, matches).filter((f) => isListed(f.id) || f.kind === kind);
+  const kept = mine.filter((f) => !f.hidden), gone = mine.filter((f) => f.hidden);
+  const yours = kept.length > 0 && h`<h2>${kind === 'extra' ? 'Your sauces, oils and herbs' : 'Your ingredients'}</h2><ul class="list">${kept.map((f) => row('addMine', f.id, f))}</ul>`;
+  const deleted = gone.length > 0 && h`<h2>Deleted</h2><ul class="list">${gone.map((f) => h`<li class="row"><strong class="item grow">${f.name}</strong><button class="link" data-do="restoreIngredient" data-arg="${f.id}" aria-label="Restore ${f.name}">Restore</button></li>`)}</ul>`;
   if (!text) {
     return h`<p class="small">${note ?? `Search ${L.fmt(lists.foods.rows.length + lists.products.rows.length, 0)} foods, drinks and supermarket products, by name or brand.`}</p>
-      ${pickList([...new Set(common.map((f) => f.group))], common, 'addFood')}${own}`;
+      ${add}${yours}${pickList([...new Set(common.map((f) => f.group))], common, 'addFood', 'editIngredient')}${own}${deleted}`;
   }
-  const row = (action, arg, f) => h`<li><button class="item" data-do="${action}" data-arg="${arg}"><strong>${f.name}</strong><span class="small">${L.fmt(f.kcal, 0)} kcal · ${L.fmt(f.protein)} g protein per 100 g</span></button></li>`;
   const from = (name, title) => {
     if (!lists[name]) return { total: 0 };
-    const { total, hits } = searchList(lists[name], text, S.picker.more ?? 30);
+    const skip = new Set([...myFoods().keys()].filter((id) => id.startsWith(`${name}:`)).map((id) => id.slice(name.length + 1)));
+    const { total, hits } = searchList(lists[name], text, S.picker.more ?? 30, skip);
     return { total, html: total > 0 && h`<h2>${title}</h2><ul class="list">${hits.map((i) => row('addListed', `${name}.${i}`, readRow(lists[name].rows[i])))}</ul>
       ${total > hits.length && h`<p class="small">Showing ${hits.length} of ${L.fmt(total, 0)}. Add a brand or another word to narrow it down.</p><button class="link" data-do="moreFoods">Show more</button>`}` };
   };
   const everyday = from('foods', 'Everyday foods'), products = from('products', 'Supermarket products');
-  return h`${common.length > 0 && h`<h2>Common</h2><ul class="list">${common.map((f) => row('addFood', f.id, f))}</ul>`}${everyday.html}${products.html}
-    ${note ? h`<p class="small">${note}</p>` : !common.length && !everyday.total && !products.total && h`<p class="empty">No match. Try fewer words, or add it yourself.</p>`}${own}`;
+  return h`${yours}${common.length > 0 && h`<h2>Common</h2><ul class="list">${common.map((f) => row('addFood', f.id, f))}</ul>`}${everyday.html}${products.html}
+    ${note ? h`<p class="small">${note}</p>` : !kept.length && !common.length && !everyday.total && !products.total && h`<p class="empty">No match. Try fewer words, or add it yourself.</p>`}${add}${own}${deleted}`;
 }
+// Searches changed foods by their new and original names.
+function findMine(text, matches) {
+  const all = [...myFoods().values()].sort((a, b) => a.name.localeCompare(b.name));
+  if (!text) return all;
+  const { hits } = searchList({ rows: all, index: indexNames(all.map((f) => (isListed(f.id) ? `${f.name} ${f.id.slice(f.id.indexOf(':') + 1)}` : f.name))) }, text, Infinity);
+  return [...new Set([...hits.map((i) => all[i]), ...matches.map((f) => myFoods().get(f.id)).filter(Boolean)])];
+}
+// arg: the id of a changed or common food, or 'products.12' for a row in the full lists.
+function ingredient(arg) {
+  const f = myFoods().get(arg) ?? FOODS.get(arg);
+  if (f) return f;
+  const [name, i] = arg.split('.');
+  const row = lists[name].rows[i];
+  return { ...readRow(row, S.picker?.foods), id: `${name}:${nameOf(row)}` };
+}
+const asItem = ({ name, kind, kcal, protein, units, cooked }) => ({ name, kind, kcal, protein, units, cooked: Boolean(cooked) });
 const showFoods = () => { $('results').innerHTML = h`${foodResults()}`; };
 function matching(list, text) {
   const words = text.toLowerCase().split(/\s+/).filter(Boolean);
@@ -849,10 +889,66 @@ const act = {
   },
   moreFoods() { S.picker.more = (S.picker.more ?? 30) + 50; showFoods(); },
   addListed(arg) {
-    const [name, i] = arg.split('.');
-    const item = readRow(lists[name].rows[i], S.picker.foods);
+    const item = { ...asItem(ingredient(arg)), kind: S.picker.foods };
     const unit = Object.keys(item.units)[0];
     act.addPart({ item, qty: unit === 'g' ? 100 : 1, unit });
+  },
+  addMine: (id) => act.addListed(id),
+  newIngredient() {
+    const under = { form: S.form, picker: S.picker };
+    const name = S.picker.search.trim();
+    S.form = { id: store.newId(), name: name.charAt(0).toUpperCase() + name.slice(1), kind: S.picker.foods, kcal: '', protein: '', units: { serving: '' }, cooked: false };
+    S.picker = null;
+    go('ingredient', { under, adding: true });
+  },
+  editIngredient(arg) {
+    const f = ingredient(arg);
+    const under = { form: S.form, picker: S.picker };
+    const { g: _, ...units } = f.units;
+    S.form = { ...asItem(f), id: f.id, units: Object.keys(units).length ? units : { serving: '' }, saved: true, original: f, changed: myFoods().has(f.id) && (FOODS.has(f.id) || isListed(f.id)) };
+    S.picker = null;
+    go('ingredient', { under });
+  },
+  saveIngredient() {
+    const f = S.form;
+    const name = f.name.trim(), kcal = L.parseNum(f.kcal), protein = String(f.protein).trim() === '' ? 0 : L.parseNum(f.protein);
+    if (!name) return fail('Give the ingredient a name.');
+    if (!(kcal !== null && kcal >= 0 && kcal <= 905)) return fail('Enter the calories per 100 g, from 0 to 900.');
+    if (!(protein !== null && protein >= 0 && protein <= 100)) return fail('Enter the protein per 100 g, from 0 to 100.');
+    const units = {};
+    for (const [u, typed] of Object.entries(f.units)) {
+      if (String(typed).trim() === '') continue;
+      const g = L.parseNum(typed);
+      if (!(g > 0 && g <= 5000)) return fail(`Enter the weight of 1 ${u} in grams, or leave it empty.`);
+      units[u] = g;
+    }
+    const same = [...myFoods().values()].find((x) => x.id !== f.id && !x.hidden && x.kind === f.kind && x.name.toLowerCase() === name.toLowerCase());
+    if (same) return fail(`You already have ${same.name}.`);
+    store.put('foods', { ...asItem(f), id: f.id, name, kcal, protein, units: { ...units, g: 1 }, hidden: false });
+    const { adding } = screen();
+    back();
+    if (adding) act.addMine(f.id);
+  },
+  deleteIngredient() {
+    const { id } = S.form;
+    const old = store.one('foods', id);
+    const f = S.form.original; // not what's half typed in the form
+    back();
+    store.put('foods', { ...asItem(f), id, hidden: true });
+    render();
+    toast(`${f.name} deleted`, () => { if (old) store.put('foods', old); else store.remove('foods', id); render(); });
+  },
+  resetIngredient() {
+    const old = store.one('foods', S.form.id);
+    store.remove('foods', old.id);
+    back();
+    toast('Changes undone', () => { store.put('foods', old); render(); });
+  },
+  restoreIngredient(id) {
+    const f = store.one('foods', id);
+    store.put('foods', { ...f, hidden: false });
+    render();
+    toast(`${f.name} restored`);
   },
   addPart(part) {
     S.form.parts.push(part);
@@ -1016,7 +1112,7 @@ const act = {
   chooseBackup: () => $('restore').click(),
 };
 
-const NEEDS_CONFIRM = new Set(['discard', 'deleteSession', 'deleteRoutine', 'deleteMeal', 'deleteMeasure', 'deleteExercise']);
+const NEEDS_CONFIRM = new Set(['discard', 'deleteSession', 'deleteRoutine', 'deleteMeal', 'deleteMeasure', 'deleteExercise', 'deleteIngredient']);
 
 function run(el) {
   const name = el.dataset.do;

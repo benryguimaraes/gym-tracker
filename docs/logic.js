@@ -272,6 +272,7 @@ const CHECKS = {
   sessions: (s) => isDate(s.date) && isText(s.name) && optional(isNum)(s.start) && optional(isNum)(s.minutes) && optional(isText)(s.note) && Array.isArray(s.items) && s.items.every(isItem),
   routines: (r) => isText(r.name) && Array.isArray(r.items) && r.items.every((i) => isObj(i) && isText(i.ex) && isText(i.name) && TYPES.has(i.type) && isNum(i.sets)),
   exercises: (e) => isText(e.name) && isText(e.group) && TYPES.has(e.type),
+  foods: (f) => isItemFood(f) && ['food', 'extra'].includes(f.kind),
   meals: (m) => isDate(m.date) && isMeal(m),
   savedMeals: isMeal,
   measurements: (m) => isDate(m.date) && optional(isNum)(m.kg) && isObj(m.typed) && Object.values(m.typed).every(isTyped) && isObj(m.cm) && Object.values(m.cm).every(isNum),

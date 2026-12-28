@@ -87,9 +87,11 @@ const indexed = (name) => {
   const joined = text.includes('-') ? ` ${text.replace(/-/g, '').replace(/[^a-z0-9.%]+/g, ' ')}` : '';
   return ` ${text.replace(/[^a-z0-9.%]+/g, ' ')}${joined} `;
 };
+export const nameOf = (row) => row.slice(0, row.indexOf('\t'));
+export const indexNames = (names) => names.map(indexed);
 export function parseList(text) {
   const rows = text.split('\n').filter(Boolean);
-  return { rows, index: rows.map((r) => indexed(r.slice(0, r.indexOf('\t')))) };
+  return { rows, index: indexNames(rows.map(nameOf)) };
 }
 export function readRow(row, kind = 'food') {
   const [name, kcal, protein, ...rest] = row.split('\t');
@@ -105,7 +107,8 @@ export function readRow(row, kind = 'food') {
 const NICK = { coke: 'coca cola', maccas: 'mcdonalds', woolies: 'woolworths', shrimp: 'prawn', zucchinis: 'zucchini', courgette: 'zucchini', aubergine: 'eggplant', cilantro: 'coriander', ketchup: 'tomato sauce', arugula: 'rocket', garbanzo: 'chickpea', bbq: 'barbecue' };
 
 // Every word must match. Whole words count for more, then a match at the start; ties go to the shorter name, then the list's own order.
-export function searchList({ rows, index }, text, limit = 40) {
+// skip: names to leave out, because they've been edited or deleted.
+export function searchList({ rows, index }, text, limit = 40, skip = new Set()) {
   const words = plain(text).replace(/-/g, ' ').split(/[^a-z0-9.%]+/).filter(Boolean);
   if (!words.length) return { total: 0, hits: [] };
   const tests = words.map((w) => [w, ...(NICK[w] ? [NICK[w]] : []), ...(stem(w) !== w ? [stem(w)] : [])]);
@@ -122,7 +125,7 @@ export function searchList({ rows, index }, text, limit = 40) {
       if (!best) { score = 0; break; }
       score += best;
     }
-    if (score) found.push([score, s.split(' ').length, i]);
+    if (score && !(skip.size && skip.has(nameOf(rows[i])))) found.push([score, s.split(' ').length, i]);
   }
   found.sort((a, b) => b[0] - a[0] || a[1] - b[1] || a[2] - b[2]);
   return { total: found.length, hits: found.slice(0, limit).map((x) => x[2]) };

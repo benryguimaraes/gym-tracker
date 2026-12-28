@@ -251,3 +251,12 @@ test('foods from the full lists work in estimates and backups', () => {
   const r = L.readBackup(JSON.stringify({ sessions: [], meals: [meal, { ...meal, id: 'b', parts: [{ item: { name: 'x' }, qty: 1, unit: 'g' }] }] }));
   assert.deepEqual(r.lists.meals, [meal]);
 });
+
+test('edited and deleted ingredients', () => {
+  const list = parseList('Oat Milk\t48\t1\nOat Milk Barista\t60\t1');
+  assert.deepEqual(searchList(list, 'oat milk', 9, new Set(['Oat Milk'])), { total: 1, hits: [1] });
+  const food = { id: 'products:Oat Milk', name: 'My oat milk', kind: 'food', kcal: 50, protein: 1.5, units: { serving: 250, g: 1 }, cooked: false, hidden: false };
+  const r = L.readBackup(JSON.stringify({ sessions: [], foods: [food, { ...food, id: 'x', kcal: 'lots' }, { ...food, id: 'y', kind: 'other' }] }));
+  assert.deepEqual(r.lists.foods, [food]);
+  assert.equal(r.skipped, 2);
+});
