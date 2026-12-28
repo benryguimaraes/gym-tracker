@@ -3,6 +3,7 @@ import assert from 'node:assert/strict';
 import * as L from '../docs/logic.js';
 import { STARTERS, mergeExercises } from '../docs/exercises.js';
 import { readFileSync } from 'node:fs';
+import { household } from '../docs/sizes.js';
 import { COOKING, FOODS, estimate, findFoods, grams, parseList, quantity, readRow, searchList, step } from '../docs/foods.js';
 import { TUTORIALS } from '../docs/tutorials.js';
 
@@ -174,9 +175,9 @@ test('meal estimates: pieces, serve size, cooking and sauces', () => {
   assert.equal(estimate([{ name: 'Kimchi', kcal: 20, protein: 1 }, { food: 'gone', qty: 1, unit: 'x' }], 'large', 'fried').kcal, 20);
 });
 
-test('quantities step through quarters and halves', () => {
+test('quantities step up by quarters then whole numbers, and down by halves then quarters', () => {
   assert.deepEqual([1, 0.75, 0.25, 1.5].map((n) => step(n, false)), [0.75, 0.5, 0.25, 1]);
-  assert.deepEqual([0.5, 1, 1.5].map((n) => step(n, true)), [0.75, 1.5, 2]);
+  assert.deepEqual([0.5, 1, 1.5].map((n) => step(n, true)), [0.75, 2, 2]);
   assert.deepEqual([0.5, 1, 1.5, 12].map(quantity), ['½', '1', '1½', '12']);
 });
 
@@ -259,4 +260,36 @@ test('edited and deleted ingredients', () => {
   const r = L.readBackup(JSON.stringify({ sessions: [], foods: [food, { ...food, id: 'x', kcal: 'lots' }, { ...food, id: 'y', kind: 'other' }] }));
   assert.deepEqual(r.lists.foods, [food]);
   assert.equal(r.skipped, 2);
+});
+
+test('products are measured the way people eat them', () => {
+  const units = (row) => household(readRow(row));
+  const first = (row) => Object.entries(units(row))[0];
+  assert.deepEqual(first('Coles White Sourdough\t250\t9'), ['slice', 50]);
+  assert.deepEqual(first('Helga\'s Wholemeal Bread\t245\t10\tserving=76'), ['slice', 38]); // two slices on the label
+  assert.deepEqual(first('Rye Sourdough\t221\t8\tslice=45\tpack=550'), ['slice', 45]);
+  assert.equal(units('Rye Sourdough\t221\t8\tslice=45\tpack=550').loaf, 550);
+  assert.deepEqual(first('Heinz Baked Beans\t90\t5\tpack=300'), ['tin', 300]);
+  assert.deepEqual(first('Red Kidney Beans\t110\t8\tpack=400'), ['tin', 240]); // drained
+  assert.equal(first('Sanitarium Weet-Bix\t353\t12.4\tserving=33\tpack=1200')[1], 16.5);
+  assert.equal(first('Coles Full Cream Milk\t63\t3.4\tserving=250\tpack=3000')[0], 'glass');
+  assert.equal(first('White sandwich sliced bread\t250\t9')[0], 'slice');
+  assert.equal(first('Sourdough Crackers\t420\t11')[0], 'cracker');
+  assert.equal(first('Peanut Butter Cookies\t480\t8')[0], 'biscuit');
+  assert.equal(first('Something Unknown\t200\t5\tserving=45')[0], 'serving');
+  assert.equal(first('Something Unknown\t200\t5')[0], 'serve');
+  for (const row of full('products').rows) {
+    const u = Object.entries(household(readRow(row)));
+    assert.ok(u.length > 1 && u[0][0] !== 'g' && u.at(-1)[0] === 'g' && u.every(([, n]) => n > 0 && n <= 5000), row);
+  }
+});
+
+test('part of a tin, and old meals that only had grams', () => {
+  assert.equal(estimate([{ food: 'baked-beans', qty: 0.25, unit: 'tin' }], 'large').kcal, 95); // the tin doesn't grow with the serve size
+  assert.equal(quantity(4 / 12), '⅓');
+  assert.equal(quantity(1 + 8 / 12), '1⅔');
+  assert.equal(quantity(0.25), '¼');
+  const item = readRow('Sourdough\t250\t9');
+  assert.equal(estimate([{ item, qty: 100, unit: 'g' }]).kcal, 250);
+  assert.equal(estimate([{ item, qty: 1, unit: 'slice' }]).kcal, 125);
 });

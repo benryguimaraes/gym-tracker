@@ -157,6 +157,7 @@ textarea { padding: 10px 12px; min-height: 84px; resize: vertical; }
 .amount .square { background: var(--raised); box-shadow: inset 0 0 0 1px var(--line); }
 .amount strong { min-width: 44px; text-align: center; font-size: 1.15rem; }
 .amount input:not([type=radio], [type=checkbox]) { width: 104px; margin: 0; flex: none; }
+.segments.parts { margin: 8px 0 0; }
 .amount select { margin: 0 0 0 6px; flex: 1; }
 .estimate { background: var(--ink); color: var(--bg); border-radius: 14px; padding: 14px 16px; margin: 20px 0; }
 @media (prefers-color-scheme: dark) { .estimate { background: var(--raised); color: var(--ink); } }

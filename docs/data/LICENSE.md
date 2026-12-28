@@ -6,6 +6,6 @@ Changes: energy converted from kJ to kcal, other nutrients left out, and typical
 
 `products.txt` is a database derived from Open Food Facts, https://world.openfoodfacts.org/, using products listed as sold in Australia. It is made available under the Open Database License, https://opendatacommons.org/licenses/odbl/1-0/. Individual contents are under the Database Contents License, https://opendatacommons.org/licenses/dbcl/1-0/.
 
-Changes: only names, energy, protein and sizes are kept, names are tidied, duplicates are merged, and entries whose numbers don't add up are left out.
+Changes: only names, energy, protein and sizes (including the weight of one slice or piece, worked out from the serving size) are kept, names are tidied, duplicates are merged, and entries whose numbers don't add up are left out.
 
 `tools/build_foods.py` makes both files.

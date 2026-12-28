@@ -1,5 +1,7 @@
 // Typical values per 100 g, for food as eaten: [name, kcal, protein g, { unit: grams }, cooked?]
 // Cooked foods are listed without added fat; the cooking method adds that. The first unit is the default.
+import { household, isContainer } from './sizes.js';
+
 const G = { g: 1 };
 const cup = (g) => ({ cup: g, ...G });
 const spoon = (tbsp) => ({ tbsp, tsp: tbsp / 4, ...G }); // Australian tablespoon: 20 ml, 4 teaspoons
@@ -15,12 +17,12 @@ const FOOD = {
   ],
   'Eggs, tofu and beans': [
     ['Egg', 147, 12.5, { egg: 52, ...G }, 1], ['Egg white', 52, 11, { 'egg white': 33, ...G }, 1], ['Tofu, firm', 144, 15, { serve: 120, ...G }, 1], ['Tempeh', 195, 20, { serve: 100, ...G }, 1],
-    ['Baked beans', 90, 5, { 'small can': 220, ...cup(260) }], ['Chickpeas', 139, 7.5, cup(165)], ['Lentils', 116, 9, cup(200)], ['Black beans', 130, 8.8, cup(170)], ['Kidney beans', 125, 8.5, cup(175)], ['Edamame', 121, 12, cup(155)],
+    ['Baked beans', 90, 5, { tin: 420, 'small can': 220, ...cup(260) }], ['Chickpeas', 139, 7.5, { tin: 240, ...cup(165) }], ['Lentils', 116, 9, { tin: 240, ...cup(200) }], ['Black beans', 130, 8.8, { tin: 240, ...cup(170) }], ['Kidney beans', 125, 8.5, { tin: 240, ...cup(175) }], ['Edamame', 121, 12, cup(155)],
   ],
   'Rice, bread and grains': [
     ['White rice', 130, 2.7, { serve: 180, ...cup(160) }], ['Brown rice', 122, 2.7, { serve: 180, ...cup(195) }], ['Pasta', 157, 5.8, { serve: 220, ...cup(145) }], ['Egg noodles', 138, 4.5, { serve: 200, ...cup(160) }],
     ['Rice noodles', 108, 1.8, { serve: 200, ...cup(175) }], ['Quinoa', 120, 4.4, { serve: 160, ...cup(185) }], ['Couscous', 112, 3.8, { serve: 160, ...cup(155) }],
-    ['White bread', 265, 9, { slice: 35, ...G }], ['Wholemeal bread', 247, 11, { slice: 35, ...G }], ['Bread roll', 270, 9, { roll: 65, ...G }], ['Wrap', 300, 8, { wrap: 60, ...G }], ['Bagel', 265, 10, { bagel: 95, ...G }],
+    ['White bread', 265, 9, { slice: 35, ...G }], ['Sourdough bread', 260, 9, { slice: 50, ...G }], ['Multigrain bread', 260, 10, { slice: 38, ...G }], ['Rye bread', 240, 8.5, { slice: 40, ...G }], ['Raisin toast', 280, 8, { slice: 35, ...G }], ['Wholemeal bread', 247, 11, { slice: 35, ...G }], ['Bread roll', 270, 9, { roll: 65, ...G }], ['Wrap', 300, 8, { wrap: 60, ...G }], ['Bagel', 265, 10, { bagel: 95, ...G }],
     ['English muffin', 225, 9, { muffin: 60, ...G }], ['Rolled oats, dry', 380, 13, cup(90)], ['Wheat biscuit cereal', 355, 12, { biscuit: 17, ...G }], ['Flake cereal', 370, 7, cup(30)], ['Muesli', 370, 10, cup(110)], ['Granola', 450, 10, cup(110)],
   ],
   'Potatoes and vegetables': [
@@ -44,14 +46,14 @@ const FOOD = {
     ['Protein powder', 390, 78, { scoop: 30, ...G }], ['Protein bar', 360, 33, { bar: 60, ...G }], ['Muesli bar', 430, 7, { bar: 32, ...G }], ['Chocolate', 540, 7, { square: 10, ...G }], ['Biscuit', 480, 6, { biscuit: 14, ...G }], ['Potato crisps', 530, 6.5, { 'small packet': 45, ...G }],
   ],
   'Takeaway and drinks': [
-    ['Pizza', 265, 11, { slice: 105, ...G }], ['Hamburger', 250, 13, { burger: 220, ...G }], ['Meat pie', 240, 8.5, { pie: 175, ...G }], ['Sushi roll', 145, 5.5, { roll: 110, ...G }], ['Fried chicken', 270, 22, { piece: 110, ...G }],
+    ['Pizza', 265, 11, { slice: 105, pizza: 840, ...G }], ['Hamburger', 250, 13, { burger: 220, ...G }], ['Meat pie', 240, 8.5, { pie: 175, ...G }], ['Sushi roll', 145, 5.5, { roll: 110, ...G }], ['Fried chicken', 270, 22, { piece: 110, ...G }],
     ['Flat white or latte', 55, 3, cup(240)], ['Orange juice', 45, 0.7, { glass: 250, ...G }], ['Soft drink', 42, 0, { can: 375, ...G }], ['Beer', 43, 0.5, { can: 375, ...G }], ['Wine', 83, 0.1, { glass: 150, ...G }],
   ],
 };
 const EXTRA = {
   'Oils and spreads': [['Olive oil', 884, 0, spoon(18)], ['Vegetable oil', 884, 0, spoon(18)], ['Butter', 717, 0.9, spoon(18)], ['Cream cheese', 340, 6, spoon(20)], ['Honey', 304, 0.3, spoon(28)], ['Jam', 260, 0.4, spoon(26)], ['Maple syrup', 260, 0, spoon(26)], ['Yeast spread', 190, 25, { tsp: 5, ...G }], ['Sugar', 387, 0, { tsp: 4, ...G }]],
   Sauces: [
-    ['Aioli', 680, 1, spoon(19)], ['Barbecue sauce', 170, 0.8, spoon(23)], ['Coconut milk', 190, 1.9, cup(250)], ['Cream', 340, 2, { ...spoon(20), ...cup(250) }], ['Creamy pasta sauce', 170, 2.5, cup(250)], ['Curry sauce', 120, 2, cup(250)], ['Gravy', 45, 1, { ...spoon(20), ...cup(250) }], ['Guacamole', 155, 2, spoon(20)],
+    ['Aioli', 680, 1, spoon(19)], ['Barbecue sauce', 170, 0.8, spoon(23)], ['Coconut milk', 190, 1.9, { ...cup(250), tin: 400, g: 1 }], ['Cream', 340, 2, { ...spoon(20), ...cup(250) }], ['Creamy pasta sauce', 170, 2.5, cup(250)], ['Curry sauce', 120, 2, cup(250)], ['Gravy', 45, 1, { ...spoon(20), ...cup(250) }], ['Guacamole', 155, 2, spoon(20)],
     ['Hummus', 240, 7.5, spoon(20)], ['Mayonnaise', 680, 1, spoon(19)], ['Mustard', 80, 4, spoon(20)], ['Oyster sauce', 90, 1.5, spoon(23)], ['Pesto', 460, 5, spoon(20)], ['Salad dressing', 300, 0.5, spoon(20)], ['Salsa', 35, 1.5, spoon(20)], ['Sour cream', 195, 2.5, spoon(20)],
     ['Soy sauce', 55, 8, spoon(22)], ['Sriracha', 93, 2, spoon(22)], ['Sweet chilli sauce', 200, 0.5, spoon(24)], ['Tahini', 600, 17, spoon(20)], ['Teriyaki sauce', 100, 5, spoon(23)], ['Tomato pasta sauce', 55, 1.6, cup(250)], ['Tomato sauce', 110, 1.2, spoon(22)], ['Tzatziki', 100, 4, spoon(20)], ['Vinegar', 40, 0, spoon(20)],
   ],
@@ -151,15 +153,19 @@ export const COOKING = {
   baked: ['Baked or roasted', 20], slow: ['Slow cooked', 10], fried: ['Pan fried or stir-fried', 35], deepfried: ['Deep fried', 90],
 };
 // Measured units stay the same size; pieces and serves vary with the serve size.
-const MEASURED = new Set(['g', 'cup', 'tbsp', 'tsp', 'can', 'small can', 'small tub', 'small packet', 'scoop', 'bar', 'pinch', 'serving', 'pack']);
+const MEASURED = new Set(['g', 'small tin', 'dry cup', 'cup', 'tbsp', 'tsp', 'can', 'small can', 'small tub', 'small packet', 'scoop', 'bar', 'pinch', 'serving', 'pack']);
 const FATS = new Set(['olive-oil', 'vegetable-oil', 'butter']);
 // Foods from the full lists are copied into the meal, so it stays the same if the lists change.
-export const foodOf = (part) => part.item ?? FOODS.get(part.food);
+export const foodOf = (part) => {
+  const item = part.item;
+  // Meals saved when only grams were offered get everyday sizes too.
+  return item && Object.keys(item.units).join() === 'g' ? { ...item, units: household(item) } : item ?? FOODS.get(part.food);
+};
 const isFat = (p) => FATS.has(p.food) || /^(oil|butter|ghee|margarine|dripping)\b|\b(oil|butter|ghee)$/i.test(p.item && !/(peanut|nut|almond|cashew) butter/i.test(p.item.name) ? p.item.name : '');
 
 export const grams = (part, serve) => {
   const f = foodOf(part);
-  const size = f?.kind === 'food' && !MEASURED.has(part.unit) ? SERVES[serve]?.[1] ?? 1 : 1;
+  const size = f?.kind === 'food' && !MEASURED.has(part.unit) && !isContainer(part.unit) ? SERVES[serve]?.[1] ?? 1 : 1;
   return (f?.units[part.unit] ?? 0) * (Number(part.qty) || 0) * size;
 };
 
@@ -179,14 +185,14 @@ export function estimate(parts, serve = 'average', cook = 'none') {
   return { each, kcal: Math.round(sum('kcal') / 5) * 5, protein: Math.round(sum('protein')) };
 }
 
-// Quarters up to 1, then halves.
+// Up: quarters to 1, then whole numbers, as two slices is more common than one and a half. Down: halves, then quarters.
 export function step(qty, up) {
   const n = Number(qty) || 0;
-  const by = up ? (n < 1 ? 0.25 : 0.5) : n <= 1 ? 0.25 : 0.5;
-  return Math.min(50, Math.max(0.25, Math.round((n + (up ? by : -by)) * 4) / 4));
+  const next = up ? (n < 1 ? n + 0.25 : Math.floor(n + 0.01) + 1) : n - (n <= 1 ? 0.25 : 0.5);
+  return Math.min(50, Math.max(0.25, Math.round(next * 4) / 4));
 }
 export const quantity = (n) => {
   const whole = Math.floor(n);
-  const part = { 0.25: '¼', 0.5: '½', 0.75: '¾' }[n - whole] ?? '';
+  const part = { 25: '¼', 33: '⅓', 50: '½', 67: '⅔', 75: '¾' }[Math.round((n - whole) * 100)] ?? '';
   return part ? `${whole || ''}${part}` : String(n);
 };

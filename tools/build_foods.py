@@ -198,6 +198,31 @@ def energy(r):
     return min(fits, key=lambda n: abs(n - made)) if fits else None
 
 
+# "2 slices (76 g)" on a label gives the weight of one slice.
+NOUNS = {w: u for u, words in {
+    'slice': 'slice', 'piece': 'piece pc pcs lolly lollies gummy gummies', 'bar': 'bar', 'biscuit': 'biscuit cookie', 'cracker': 'cracker', 'sausage': 'sausage',
+    'roll': 'roll', 'bun': 'bun', 'wrap': 'wrap tortilla', 'bagel': 'bagel', 'muffin': 'muffin cupcake', 'croissant': 'croissant', 'crumpet': 'crumpet', 'donut': 'donut doughnut',
+    'egg': 'egg', 'fillet': 'fillet', 'patty': 'patty patties burger', 'ball': 'ball meatball', 'dumpling': 'dumpling gyoza', 'stick': 'stick', 'scoop': 'scoop', 'cup': 'cup',
+    'tbsp': 'tbsp tablespoon', 'tsp': 'tsp teaspoon', 'square': 'square', 'rasher': 'rasher', 'nugget': 'nugget', 'pie': 'pie', 'tart': 'tart', 'steak': 'steak', 'schnitzel': 'schnitzel',
+    'can': 'can', 'bottle': 'bottle', 'sachet': 'sachet', 'sandwich': 'sandwich', 'skewer': 'skewer kebab', 'cube': 'cube', 'tender': 'tender', 'pouch': 'pouch', 'thin': 'thin', 'cake': 'cake',
+}.items() for w in words.split()}
+
+
+def piece(text, serve):
+    m = re.match(r'(?:about |approx\.? )?(\d+(?:\.\d+)?|\d/\d|[½¼])\s*x?\s*(?:(?:heaped|level|metric|large|small|thick|thin|regular) )?([a-z]+)\s*[(=,]*\s*~?\(?\s*([\d.]+)\s*(?:g|ml)\b', text.lower().strip())
+    if not m or not serve:
+        return None
+    word = m[2]
+    unit = NOUNS.get(word) or NOUNS.get(word.rstrip('s')) or NOUNS.get(word[:-2] if word.endswith('es') else word)
+    count = {'½': 0.5, '¼': 0.25, '1/2': 0.5, '1/4': 0.25, '1/3': 1 / 3, '3/4': 0.75, '2/3': 2 / 3}.get(m[1]) or (num(m[1]) if '/' not in m[1] else None)
+    grams = num(m[3])
+    if not unit or not count or count > 60 or not grams or abs(grams - serve) > 0.05 * serve + 0.5:
+        return None
+    each = grams / count
+    low, high = {'tbsp': (4, 30), 'tsp': (1, 10), 'cup': (15, 300), 'slice': (4, 200), 'egg': (30, 75)}.get(unit, (0.5, 700))
+    return (unit, each) if low <= each <= high else None
+
+
 def products(header, path):
     columns = Path(header).read_text(encoding='utf8').rstrip('\n').split('\t')
     found = defaultdict(list)
@@ -225,17 +250,21 @@ def products(header, path):
         pack = pack if pack and 5 <= pack <= 5000 else None
         serve = serve if serve and 1 <= serve <= 1000 and not (pack and serve > pack) else None
         units = [(u, g) for u, g in (('serving', serve), ('pack', pack if pack != serve else None)) if g]
+        one = piece(r['serving_size'], serve)
         words = ''.join(sorted(re.findall(r'[a-z0-9]+', name.lower())))
         # Scans are worldwide, so count them for less when a product is sold in many countries.
         known = (num(r['unique_scans_n']) or 0) / len(r['countries_tags'].split(','))
-        found[words].append((known, int(num(r['last_modified_t']) or 0), len(units), name, kcal, protein, units))
+        found[words].append((known, int(num(r['last_modified_t']) or 0), len(units), name, kcal, protein, units, one))
     out = []
     for rows in found.values():
         # The same product entered more than once: keep the entry closest to the middle, preferring one with a serving size.
         middle = sorted(x[4] for x in rows)[len(rows) // 2]
         close = [x for x in rows if abs(x[4] - middle) <= max(10, 0.1 * middle)]
         best = max(close, key=lambda x: (x[2], x[0], x[1]))
-        out.append((sum(x[0] for x in rows), best))
+        # Any of the entries may say what one slice or biscuit weighs.
+        one = best[7] or next((x[7] for x in sorted(close, key=lambda x: -x[0]) if x[7]), None)
+        units = [one] + [(u, g) for u, g in best[6] if not (u == 'serving' and abs(g - one[1]) < 0.5)] if one else best[6]
+        out.append((sum(x[0] for x in rows), (*best[:6], units)))
     counts['kept'] = len(out)
     print(dict(counts))
     # Most often scanned first, so better known products come up first in a search.

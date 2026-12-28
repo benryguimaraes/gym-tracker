@@ -2,6 +2,7 @@ import * as L from './logic.js';
 import { GROUPS, mergeExercises } from './exercises.js';
 import * as store from './store.js';
 import { COOKING, FOODS, SERVES, estimate, findFoods, foodOf, grams, indexNames, lists, loadLists, nameOf, quantity, readRow, searchList, step } from './foods.js';
+import { household, isContainer } from './sizes.js';
 import { TUTORIALS } from './tutorials.js';
 import { barbell, chart, clearCharts, drawCharts, h, icons, longDate, shortDate, weekChart, weekRange } from './ui.js';
 
@@ -207,7 +208,7 @@ const screens = {
       <div class="stack">${field(m.manual ? 'Meal name' : 'Meal name (optional)', 'name', m.name)}</div>
       ${m.manual ? h`<div class="fields">${field('Calories (kcal)', 'kcal', m.kcal, 'num')}${field('Protein (g)', 'protein', m.protein, 'num')}</div>` : h`
         <h2>Serve size</h2>${segments('serve', Object.entries(SERVES).map(([id, [name]]) => [id, name]), m.serve)}
-        <p class="small">How big the pieces were, such as a small or large fillet. Cups, spoons and grams stay the same.</p>
+        <p class="small">How big the pieces were, such as a small or large fillet. Tins, packs, cups, spoons and grams stay the same.</p>
         <h2>Ingredients</h2>${list(parts.filter((x) => !isSauce(x)))}
         <div class="stack"><button class="second" data-do="pickFood" data-arg="food">Add ingredient</button></div>
         <h2>Sauces, oils and herbs</h2>${list(parts.filter(isSauce))}
@@ -302,7 +303,7 @@ const screens = {
     const sizes = Object.keys(f.units);
     return h`${header(f.saved ? 'Edit ingredient' : 'New ingredient')}<div class="stack">${field('Name', 'name', f.name)}</div>
       <h2>Per 100 g or 100 ml</h2><div class="fields">${field('Calories (kcal)', 'kcal', f.kcal, 'num')}${field('Protein (g)', 'protein', f.protein, 'num')}</div>
-      <h2>Sizes</h2><p class="small">Optional. You can always enter grams instead.</p><div class="fields">${sizes.map((u) => field(`1 ${u} (g or ml)`, `units.${u}`, f.units[u], 'num'))}</div>
+      <h2>Sizes</h2><p class="small">What each one weighs. Change these if yours are bigger or smaller, or leave them empty.</p><div class="fields">${sizes.map((u) => field(`1 ${u} (g or ml)`, `units.${u}`, f.units[u], 'num'))}</div>
       <div class="stack">${f.saved && h`${f.changed && h`<button class="second" data-do="resetIngredient">Undo my changes</button>`}${confirmButton('deleteIngredient', 'Delete ingredient')}
         <p class="small">Meals already logged stay the same. You can restore a deleted ingredient at the bottom of the ingredient list.</p>`}</div>${issue()}
       <div class="actions"><div><button class="second" data-do="back">Cancel</button><button class="primary" data-do="saveIngredient">Save</button></div></div>`;
@@ -369,10 +370,14 @@ function findMine(text, matches) {
 // arg: the id of a changed or common food, or 'products.12' for a row in the full lists.
 function ingredient(arg) {
   const f = myFoods().get(arg) ?? FOODS.get(arg);
-  if (f) return f;
+  if (f) return Object.keys(f.units).join() === 'g' ? { ...f, units: household(f) } : f;
   const [name, i] = arg.split('.');
   const row = lists[name].rows[i];
-  return { ...readRow(row, S.picker?.foods), id: `${name}:${nameOf(row)}` };
+  const food = readRow(row, S.picker?.foods);
+  if (name === 'products') food.units = household(food);
+  // Everyday foods already have sizes, but not the whole tin. FSANZ names put the main word first: "Bean, red kidney, canned, drained".
+  else if (/^(bean|chickpea|lentil|tomato|corn|sweetcorn|peach|pear|apricot|pineapple|fruit salad|mixed bean|four bean).*canned/i.test(food.name)) food.units = { tin: /drained/i.test(food.name) ? 240 : 400, ...food.units };
+  return { ...food, id: `${name}:${nameOf(row)}` };
 }
 const asItem = ({ name, kind, kcal, protein, units, cooked }) => ({ name, kind, kcal, protein, units, cooked: Boolean(cooked) });
 const showFoods = () => { $('results').innerHTML = h`${foodResults()}`; };
@@ -392,6 +397,8 @@ function tutorialList() {
 
 // --- Meals ---
 
+// In twelfths, so thirds and quarters are both whole numbers.
+const PARTS = [[3, '¼', 'A quarter of the'], [4, '⅓', 'A third of the'], [6, '½', 'Half the'], [8, '⅔', 'Two thirds of the'], [9, '¾', 'Three quarters of the'], [12, 'All', 'The whole']];
 function partRow(p, i) {
   const food = foodOf(p);
   const own = !p.food && !p.item;
@@ -401,7 +408,8 @@ function partRow(p, i) {
   return h`<li class="part"><div class="row"><div class="grow"><strong>${name}</strong><span class="small" data-shown="part-${i}">${partText(i)}</span></div>${remove}</div>
     ${food && h`<div class="amount">${p.unit === 'g' ? h`<input id="part-${i}" data-in="parts.${i}.qty" inputmode="decimal" autocomplete="off" value="${p.qty}" aria-label="Grams of ${name}">`
       : h`<button class="square" data-do="less" data-arg="${i}" aria-label="Less ${name}">${icons.minus}</button><strong class="num">${quantity(p.qty)}</strong><button class="square" data-do="more1" data-arg="${i}" aria-label="More ${name}">${icons.plus}</button>`}
-      <select data-do="foodUnit" data-arg="${i}" id="unit-${i}" aria-label="Unit for ${name}">${Object.keys(food.units).map((u) => h`<option value="${u}" ${u === p.unit ? h`selected` : ''}>${u === 'g' ? 'grams' : u}</option>`)}</select></div>`}</li>`;
+      <select data-do="foodUnit" data-arg="${i}" id="unit-${i}" aria-label="Unit for ${name}">${Object.keys(food.units).map((u) => h`<option value="${u}" ${u === p.unit ? h`selected` : ''}>${u === 'g' ? 'grams' : u}</option>`)}</select></div>
+      ${isContainer(p.unit) && h`<div class="segments parts" role="group" aria-label="How much of the ${p.unit}, ${name}">${PARTS.map(([n, text, spoken]) => h`<button data-do="partOf" data-arg="${i}.${n}" aria-pressed="${Math.round(p.qty * 12) === n}" aria-label="${spoken} ${p.unit}, ${name}">${text}</button>`)}</div>`}`}</li>`;
 }
 const partNumbers = (p) => (p.unit === 'g' || (!p.food && !p.item) ? { ...p, ...Object.fromEntries(['qty', 'kcal', 'protein'].filter((k) => k in p).map((k) => [k, L.parseNum(p[k]) ?? 0])) } : p);
 const mealEstimate = (f = S.form) => estimate(f.parts.map(partNumbers), f.serve, f.cook);
@@ -964,6 +972,7 @@ const act = {
   removePart(i) { S.form.parts.splice(i, 1); render(); },
   less(i) { const p = S.form.parts[i]; p.qty = step(p.qty, false); render(); },
   more1(i) { const p = S.form.parts[i]; p.qty = step(p.qty, true); render(); },
+  partOf(arg) { const [i, n] = arg.split('.').map(Number); S.form.parts[i].qty = n / 12; render(); },
   foodUnit(i, el) {
     const p = S.form.parts[i];
     // Keep the amount when switching to grams; otherwise start again from one.
