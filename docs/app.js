@@ -266,7 +266,7 @@ const screens = {
       <h2>Rest between sets</h2>
       <label class="check"><input type="checkbox" id="f-rest" data-do="toggleRest" ${store.setting('rest', true) ? h`checked` : ''}>Show rest countdown between sets</label>
       <p class="small">Silent and on screen only, so your music and videos keep playing.</p>
-      <h2>Your exercises</h2><button class="second" data-do="go" data-arg="exercises">Add, rename or hide exercises</button>
+      <h2>Your exercises</h2><button class="second" data-do="go" data-arg="exercises">Add, edit or delete exercises</button>
       <h2>Backup</h2><p>Everything is stored only on this phone. Deleting the app or losing the phone deletes it, so save a backup now and then, for example to iCloud Drive.</p>
       <p class="small">${store.setting('backup', null) ? `Last backup: ${shortDate(store.setting('backup'))}` : 'No backup yet.'}</p>
       <div class="stack"><button class="primary" data-do="backup">Back up my data</button><button class="second" data-do="chooseBackup">Restore from a backup</button></div>${issue()}
@@ -276,34 +276,43 @@ const screens = {
 
   exercises() {
     const list = [...exercises().values()];
-    return h`${header('Exercises')}<div class="stack"><button class="primary" data-do="newExercise">Add exercise</button></div>
-      ${GROUPS.map((g) => h`<h2>${g}</h2><ul class="list">${list.filter((e) => e.group === g).map((e) => h`<li><button class="item" data-do="editExercise" data-arg="${e.id}"><strong>${e.name}</strong>${e.hidden && h`<span class="small">Hidden</span>`}</button></li>`)}</ul>`)}`;
+    const shown = list.filter((e) => !e.hidden), gone = list.filter((e) => e.hidden);
+    return h`${header('Exercises')}<p class="small">Tap an exercise to edit or delete it.</p><div class="stack"><button class="primary" data-do="newExercise">Add exercise</button></div>
+      ${pickList(GROUPS, shown, 'editExercise')}
+      ${gone.length > 0 && h`<h2>Deleted</h2><ul class="list">${gone.map((e) => h`<li class="row"><strong class="item grow">${e.name}</strong><button class="link" data-do="restoreExercise" data-arg="${e.id}" aria-label="Restore ${e.name}">Restore</button></li>`)}</ul>`}`;
   },
 
   exercise() {
     const f = S.form;
-    const kinds = [['weight', 'Weight and reps'], ['body', 'Body weight and reps'], ['time', 'Time held'], ['cardio', 'Cardio: time and distance'], ['cardiotime', 'Cardio: time only']];
+    const kinds = Object.entries(KINDS).filter(([id]) => !f.saved || sameKind(id, f.was) || !isUsed(f.id));
     return h`${header(f.saved ? 'Edit exercise' : 'New exercise')}<div class="stack">${field('Name', 'name', f.name)}
-      ${f.saved ? h`<label class="check"><input type="checkbox" id="f-hidden" data-in="hidden" ${f.hidden ? h`checked` : ''}>Hide when adding exercises</label>` : h`<label>Group<select id="f-group" data-in="group">${GROUPS.map((g) => h`<option ${g === f.group ? h`selected` : ''}>${g}</option>`)}</select></label>
-        <label>What to record<select id="f-type" data-in="type">${kinds.map(([id, name]) => h`<option value="${id}" ${id === f.type ? h`selected` : ''}>${name}</option>`)}</select></label>`}</div>${issue()}
+      <label>Group<select id="f-group" data-in="group">${GROUPS.map((g) => h`<option ${g === f.group ? h`selected` : ''}>${g}</option>`)}</select></label>
+      <label>What to record<select id="f-type" data-in="type">${kinds.map(([id, name]) => h`<option value="${id}" ${id === f.type ? h`selected` : ''}>${name}</option>`)}</select></label>
+      ${kinds.length < Object.keys(KINDS).length && h`<p class="small">You’ve logged this exercise, so only matching options are shown.</p>`}
+      ${f.saved && h`${confirmButton('deleteExercise', 'Delete exercise')}<p class="small">Past workouts and routines keep a deleted exercise. You can restore it from Settings, under Your exercises.</p>`}</div>${issue()}
       <div class="actions"><div><button class="second" data-do="back">Cancel</button><button class="primary" data-do="saveExercise">Save</button></div></div>`;
   },
 };
+
+const KINDS = { weight: 'Weight and reps', body: 'Body weight and reps', time: 'Time held', cardio: 'Cardio: time and distance', cardiotime: 'Cardio: time only' };
+// Past entries still make sense after switching between these, but not between, say, reps and distance.
+const sameKind = (a, b) => a === b || [a, b].every((k) => k === 'weight' || k === 'body');
+const isUsed = (id) => [...sessions(), ...routines(), S.live, ...S.stack.map((s) => s.under?.form)].some((w) => w?.items?.some((i) => i.ex === id));
 
 const PICKERS = { exercise: 'Add exercise', food: 'Add ingredient', extra: 'Add sauce, oil or herb' };
 function pickerScreen() {
   return h`<div class="head"><button class="square" data-do="closePicker" aria-label="Back">${icons.back}</button><h1>${PICKERS[S.picker.foods ?? 'exercise']}</h1></div>
     <label>Search<input id="search" data-in="search" autocomplete="off" value="${S.picker.search}"></label><div id="results">${S.picker.foods ? foodResults() : pickerResults()}</div>`;
 }
-const pickList = (groups, list, action) => groups.map((g) => {
+const pickList = (groups, list, action, edit) => groups.map((g) => {
   const inGroup = list.filter((e) => e.group === g);
-  return inGroup.length > 0 && h`<h2>${g}</h2><ul class="list">${inGroup.map((e) => h`<li><button class="item" data-do="${action}" data-arg="${e.id}"><strong>${e.name}</strong></button></li>`)}</ul>`;
+  return inGroup.length > 0 && h`<h2>${g}</h2><ul class="list">${inGroup.map((e) => h`<li class="row"><button class="item grow" data-do="${action}" data-arg="${e.id}"><strong>${e.name}</strong></button>${edit && h`<button class="link" data-do="editFromPicker" data-arg="${e.id}" aria-label="Edit ${e.name}">Edit</button>`}</li>`)}</ul>`;
 });
 function pickerResults() {
   const text = S.picker.search.trim();
   const list = matching([...exercises().values()].filter((e) => !e.hidden), text);
   return h`<div class="stack"><button class="second" data-do="newFromPicker">${text ? `Add “${text}” as a new exercise` : 'Add a new exercise'}</button></div>
-    ${!list.length && h`<p class="empty">No match in your exercises.</p>`}${pickList(GROUPS, list, 'addExercise')}`;
+    ${!list.length && h`<p class="empty">No match in your exercises.</p>`}${pickList(GROUPS, list, 'addExercise', true)}`;
 }
 function foodResults() {
   const text = S.picker.search.trim();
@@ -317,7 +326,7 @@ function matching(list, text) {
 }
 
 function tutorialList() {
-  const list = matching([...exercises().values()].filter((e) => TUTORIALS.has(e.id)), S.howSearch);
+  const list = matching([...exercises().values()].filter((e) => TUTORIALS.has(e.id) && !e.hidden), S.howSearch);
   if (!list.length) return h`<p class="empty">No tutorial for that yet.</p>`;
   return GROUPS.map((g) => {
     const inGroup = list.filter((e) => e.group === g);
@@ -691,7 +700,12 @@ const act = {
     const name = S.picker.search.trim();
     S.form = { id: store.newId(), name: name.charAt(0).toUpperCase() + name.slice(1), group: 'Chest', type: 'weight' };
     S.picker = null;
-    go('exercise', { under });
+    go('exercise', { under, adding: true });
+  },
+  editFromPicker(id) {
+    const under = { form: S.form, picker: S.picker };
+    S.picker = null;
+    act.editExercise(id, under);
   },
   closePicker: () => setS({ picker: null }),
   addExercise(id) {
@@ -916,18 +930,39 @@ const act = {
   goal(id) { store.saveSetting('goal', id); render(); },
   toggleRest: (_, el) => { store.saveSetting('rest', el.checked); if (!el.checked && S.live) delete S.live.rest; },
   newExercise() { S.form = { id: store.newId(), name: '', group: 'Chest', type: 'weight' }; go('exercise'); },
-  editExercise(id) { S.form = { ...exercises().get(id), saved: true }; go('exercise'); },
+  editExercise(id, under) {
+    const e = exercises().get(id);
+    S.form = { ...e, was: e.type, saved: true };
+    go('exercise', under?.form !== undefined ? { under } : {});
+  },
   saveExercise() {
-    const { id, name, group, type, hidden } = S.form;
+    const { name, group, type, saved } = S.form;
+    let { id } = S.form;
     if (!name.trim()) return fail('Give the exercise a name.');
+    const cardio = L.isCardio(type);
+    if (cardio !== (group === 'Cardio')) return fail(cardio ? 'Choose the Cardio group, or record something else.' : 'For the Cardio group, choose one of the cardio options to record.');
     const same = [...exercises().values()].find((e) => e.id !== id && e.name.toLowerCase() === name.trim().toLowerCase());
-    if (same) return fail(`You already have ${same.name}${same.hidden ? '. It’s hidden: you can show it again in Settings' : ''}.`);
-    const cardio = group === 'Cardio' || L.isCardio(type);
-    const kind = S.form.saved ? { group, type } : { group: cardio ? 'Cardio' : group, type: cardio && !L.isCardio(type) ? 'cardio' : type };
-    store.put('exercises', { id, name: name.trim(), ...kind, hidden: Boolean(hidden) });
-    const adding = Boolean(screen().under);
+    if (same && !same.hidden) return fail(`You already have ${same.name}.`);
+    if (same && (saved || !sameKind(type, same.type))) return fail(`You deleted an exercise called ${same.name}. Restore it from Settings, or choose another name.`);
+    if (same) id = same.id; // adding a deleted exercise again brings back its history
+    store.put('exercises', { id, name: name.trim(), group, type, hidden: false });
+    const { adding } = screen();
     back();
     if (adding) act.addExercise(id);
+  },
+  deleteExercise() {
+    const { id } = S.form;
+    const old = store.one('exercises', id);
+    const { name, group, type } = exercises().get(id);
+    store.put('exercises', { id, name, group, type, hidden: true });
+    back();
+    toast(`${name} deleted`, () => { if (old) store.put('exercises', old); else store.remove('exercises', id); render(); });
+  },
+  restoreExercise(id) {
+    const { name, group, type } = exercises().get(id);
+    store.put('exercises', { id, name, group, type, hidden: false });
+    render();
+    toast(`${name} restored`);
   },
   async backup() {
     problem = '';
@@ -954,7 +989,7 @@ const act = {
   chooseBackup: () => $('restore').click(),
 };
 
-const NEEDS_CONFIRM = new Set(['discard', 'deleteSession', 'deleteRoutine', 'deleteMeal', 'deleteMeasure']);
+const NEEDS_CONFIRM = new Set(['discard', 'deleteSession', 'deleteRoutine', 'deleteMeal', 'deleteMeasure', 'deleteExercise']);
 
 function run(el) {
   const name = el.dataset.do;
@@ -1007,6 +1042,12 @@ document.addEventListener('input', (e) => {
   if (screen().name === 'measure') put(key, key === 'date' ? '' : shown(S.form[key], MEASURES.find(([k]) => k === key)[2]));
   else if (/\.w\.v$/.test(key)) put(key.slice(0, -2), shown(at(key.slice(0, -2)), 'weight'));
   else if (/^items\.\d+\.(min|s|d\.v)$/.test(key)) { const k = key.split('.').slice(0, 2).join('.'); put(k, cardioText(at(k))); }
+  if (screen().name === 'exercise' && (key === 'group' || key === 'type')) {
+    const f = S.form, cardio = key === 'group' ? f.group === 'Cardio' : L.isCardio(f.type);
+    if (key === 'group' && cardio !== L.isCardio(f.type) && !(f.saved && isUsed(f.id))) f.type = cardio ? 'cardio' : 'weight';
+    if (key === 'type' && cardio !== (f.group === 'Cardio')) f.group = cardio ? 'Cardio' : 'Chest';
+    render();
+  }
   if (screen().name === 'meal' && key.startsWith('parts.')) showEstimate();
   if (S.live) keepLive();
 });

@@ -1,6 +1,6 @@
 // Keeps a copy of the app on the phone, so it opens without signal.
 // VERSION must change whenever a file does: `npm run stamp` sets it, and `npm test` checks it.
-const VERSION = '7f32fc068e4d';
+const VERSION = '53b256263b4e';
 const FILES = [
   './', 'styles.css', 'app.js', 'ui.js', 'logic.js', 'store.js', 'exercises.js', 'foods.js', 'tutorials.js', 'manifest.webmanifest',
   'icon-192.png', 'icon-512.png', 'apple-touch-icon.png',
