@@ -293,3 +293,15 @@ test('part of a tin, and old meals that only had grams', () => {
   assert.equal(estimate([{ item, qty: 100, unit: 'g' }]).kcal, 250);
   assert.equal(estimate([{ item, qty: 1, unit: 'slice' }]).kcal, 125);
 });
+
+test('a week of eating', () => {
+  const meal = (date, kcal, protein) => ({ date, kcal, protein });
+  const meals = [meal('2026-12-28', 1000, 50), meal('2026-12-28', 1200, 70), meal('2026-12-30', 1800, 100), meal('2026-12-31', 300, 10), meal('2026-12-27', 9000, 9)];
+  const w = L.foodWeek(meals, '2026-12-28', '2026-12-31');
+  assert.deepEqual(w.days.map((d) => d.kcal), [2200, 0, 1800, 300, 0, 0, 0]);
+  assert.equal(w.days[6].date, '2027-01-03');
+  assert.deepEqual([w.kcal, w.protein, w.logged, w.withoutToday], [2000, 110, 3, true]); // today isn't finished
+  assert.equal(L.foodWeek(meals, '2026-12-28', '2027-01-05').withoutToday, false);
+  assert.equal(L.foodWeek([meal('2026-12-28', 500, 20)], '2026-12-28', '2026-12-28').kcal, 500); // only today so far
+  assert.equal(L.foodWeek([], '2026-12-28', '2026-12-28').kcal, null);
+});

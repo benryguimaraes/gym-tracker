@@ -4,7 +4,7 @@ import * as store from './store.js';
 import { COOKING, FOODS, SERVES, estimate, findFoods, foodOf, grams, indexNames, lists, loadLists, nameOf, quantity, readRow, searchList, step } from './foods.js';
 import { household, isContainer } from './sizes.js';
 import { TUTORIALS } from './tutorials.js';
-import { barbell, chart, clearCharts, drawCharts, h, icons, longDate, shortDate, weekChart, weekRange } from './ui.js';
+import { barbell, chart, clearCharts, dayChart, drawCharts, h, icons, logo, longDate, shortDate, weekChart, weekRange } from './ui.js';
 
 const $ = (id) => document.getElementById(id);
 const LIVE = 'gym.live';
@@ -16,7 +16,7 @@ const S = {
   live: store.local.get(LIVE), // the workout in progress, also kept in this browser
   form: null, // the past workout, routine, meal... being edited
   picker: null, // { search, foods } while choosing an exercise, food or sauce
-  foodDay: null, week: null, kind: 'gym', part: 'week', howSearch: '',
+  foodDay: null, foodWeek: null, foodPick: null, week: null, kind: 'gym', part: 'week', howSearch: '',
 };
 let problem = '';
 let drawn = '';
@@ -120,7 +120,7 @@ const screens = {
     const week = sessions().filter((s) => s.date >= from && s.date <= today()).reverse();
     const food = L.dayTotals(meals(), today());
     const aim = target();
-    return h`${header('Gym tracker', h`<button class="square" data-do="go" data-arg="settings" aria-label="Settings">${icons.settings}</button>`)}
+    return h`${header(h`${logo}Gym tracker`, h`<button class="square" data-do="go" data-arg="settings" aria-label="Settings">${icons.settings}</button>`)}
       ${installCard()}${backupCard()}<section class="week"><p><span class="big">${week.length}</span> session${week.length === 1 ? '' : 's'} this week</p>
         ${barbell(week.map((s) => ({ weekday: L.weekday(s.date), cardio: s.items.length > 0 && s.items.every((i) => L.isCardio(i.type)) })))}
         <p class="key"><span>Strength</span><span class="cardio">Cardio</span></p></section>
@@ -231,7 +231,7 @@ const screens = {
   progress() {
     const tabs = [['week', 'Progress', icons.week], ['activities', 'Activities', icons.activities]];
     return h`<div class="toptabs">${tabs.map(([id, name, icon]) => h`<button data-do="part" data-arg="${id}" aria-pressed="${S.part === id}">${icon}${name}</button>`)}</div>
-      ${S.part === 'week' ? weekCard() : activities()}`;
+      ${S.part === 'week' ? h`${weekCard()}${foodCard()}` : activities()}`;
   },
 
   body() {
@@ -526,6 +526,36 @@ function weekCard() {
         $('week-body').innerHTML = h`${weekBody(weeks[i])}`;
       },
     })}</section>`;
+}
+
+function foodDayText(d) {
+  if (!d.count) return h`<p><strong>${longDate(d.date)}</strong> ${d.date > today() ? 'Still to come' : 'No meals logged'}</p>${d.date <= today() && h`<button class="link" data-do="seeMeals" data-arg="${d.date}">Add meals</button>`}`;
+  return h`<p><strong>${longDate(d.date)}</strong> ${L.fmt(d.kcal, 0)} kcal · ${L.fmt(d.protein, 0)} g protein</p><button class="link" data-do="seeMeals" data-arg="${d.date}">See meals</button>`;
+}
+function foodCard() {
+  const now = L.weekStart(today());
+  const start = S.foodWeek ?? now;
+  const { days, logged, kcal, protein, withoutToday } = L.foodWeek(meals(), start, today());
+  const first = meals().reduce((a, m) => (m.date < a ? m.date : a), now);
+  const aim = target();
+  // Start on the day last tapped, or the latest one with meals.
+  const picked = days.findIndex((d) => d.date === S.foodPick);
+  const chosen = picked >= 0 ? picked : Math.max(0, days.findLastIndex((d) => d.count > 0));
+  const gap = aim && kcal !== null ? Math.round((kcal - aim.kcal) / 10) * 10 : null;
+  return h`<section class="weekly" aria-label="Calories from meals"><h2>Calories</h2>
+    <div class="row pager"><button class="square" data-do="foodWeek" data-arg="${L.addDays(start, -7)}" aria-label="Previous week" ${start <= first ? h`disabled` : ''}>${icons.back}</button><span class="grow">${start === now ? 'This week' : weekRange(start, L.addDays(start, 6))}</span>
+      <button class="square" data-do="foodWeek" data-arg="${L.addDays(start, 7)}" aria-label="Next week" ${start >= now ? h`disabled` : ''}>${icons.next}</button></div>
+    ${logged ? h`${stats([['Calories a day', `${L.fmt(kcal, 0)} kcal`], ['Protein a day', `${L.fmt(protein, 0)} g`], ['Days logged', `${logged} of 7`]])}
+      ${gap !== null && h`<p>${Math.abs(gap) < 50 ? 'On average, right around your daily target.' : `On average, ${L.fmt(Math.abs(gap), 0)} kcal ${gap > 0 ? 'over' : 'under'} your daily target.`}</p>`}
+      ${dayChart('food', {
+        days: days.map((d) => ({ date: d.date, value: d.kcal, text: `${longDate(d.date)}: ${d.count ? `${L.fmt(d.kcal, 0)} kcal, ${L.fmt(d.protein, 0)} g protein` : 'no meals logged'}` })),
+        chosen, target: aim?.kcal, label: 'Calories per day', format: (v) => L.fmt(v, 0),
+        onPick(i) { S.foodPick = days[i].date; $('food-day').innerHTML = h`${foodDayText(days[i])}`; },
+      })}
+      ${aim && h`<p class="target-key small">Daily target: ${L.fmt(aim.kcal, 0)} kcal</p>`}
+      <div class="row day" id="food-day" aria-live="polite">${foodDayText(days[chosen])}</div>
+      ${withoutToday && h`<p class="small">Averages leave out today until it’s finished.</p>`}`
+    : h`<p class="empty">${start === now ? 'No meals logged this week yet.' : 'No meals logged this week.'}</p>${start === now && h`<button class="second" data-do="seeMeals" data-arg="${today()}">Add a meal</button>`}`}</section>`;
 }
 
 function itemSummary(item) {
@@ -1025,6 +1055,8 @@ const act = {
   // Progress
   part(part) { setS({ part }); scrollTo(0, 0); },
   kind: (_, el) => setS({ kind: el.value }),
+  foodWeek: (start) => setS({ foodWeek: start === L.weekStart(today()) ? null : start, foodPick: null }),
+  seeMeals(date) { S.foodDay = date === today() ? null : date; tab('food'); },
   newMeasure() { S.form = { id: store.newId(), date: today(), ...Object.fromEntries(MEASURES.map(([k, , kind]) => [k, { v: '', u: unit(kind) }])) }; go('measure'); },
   editMeasure(id) {
     const m = store.one('measurements', id);

@@ -29,6 +29,10 @@ export const icons = {
   down: svg('<path d="M6 9l6 6 6-6"/>'),
 };
 
+// The app's logo: a loaded barbell whose plates rise like a chart. The home screen icons are the same drawing (tools/icon.html).
+export const logo = new Safe(`<svg class="logo" viewBox="0 0 100 100" aria-hidden="true"><rect class="logo-back" width="100" height="100" rx="23"/>
+  <rect class="logo-bar" x="12" y="46" width="76" height="8" rx="4"/><rect class="logo-1" x="22" y="36" width="14" height="28" rx="5"/><rect class="logo-2" x="41" y="27" width="14" height="46" rx="5"/><rect class="logo-3" x="60" y="17" width="14" height="66" rx="5"/></svg>`);
+
 const DAY = ['M', 'T', 'W', 'T', 'F', 'S', 'S'];
 
 // This week as a loaded barbell: one plate per session.
@@ -83,6 +87,7 @@ function draw(el) {
   const W = el.clientWidth;
   if (!spec || !W) return;
   if (spec.weeks) return drawWeeks(el, spec, W);
+  if (spec.days) return drawDays(el, spec, W);
   const { points, format } = spec;
   const H = 190, L = 48, R = 12, T = 12, B = 26;
   const values = points.map((p) => p.value);
@@ -170,6 +175,50 @@ function drawWeeks(el, spec, W) {
   el.onpointerdown = el.onpointermove = (e) => {
     if (e.type === 'pointermove' && !e.buttons) return;
     pick(Math.round(((e.clientX - el.getBoundingClientRect().left - L) / (W - L - R)) * (weeks.length - 1)));
+  };
+  el.onkeydown = (e) => {
+    const move = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];
+    if (!move) return;
+    e.preventDefault();
+    pick(spec.chosen + move);
+  };
+}
+
+// --- One week as seven bars: tap one to choose that day ---
+// days: [{ date, value, text }]; target is optional.
+export function dayChart(id, { days, chosen, target, format, label, onPick }) {
+  charts.set(id, { days, chosen, target, format, onPick });
+  return h`<div class="plot days" id="chart-${id}" data-chart="${id}" tabindex="0" role="slider" aria-label="${label}. Choose a day" aria-valuemin="1" aria-valuemax="7" aria-valuenow="${chosen + 1}" aria-valuetext="${days[chosen].text}"></div>`;
+}
+
+function drawDays(el, spec, W) {
+  const { days, chosen, target, format } = spec;
+  const H = 200, R = 50, T = 12, B = 28;
+  const max = Math.max(...days.map((d) => d.value), target ?? 0, 100);
+  const ys = ticks(0, max).filter((v, i, all) => i === 0 || all[i - 1] < max);
+  const y = (v) => H - B - (v / ys.at(-1)) * (H - T - B);
+  const slot = (W - R) / 7, bar = Math.min(32, slot * 0.68);
+  // Rounded at the top only, so each bar sits flat on the baseline.
+  const shape = (i, v) => {
+    const x = i * slot + (slot - bar) / 2, top = y(v), r = Math.min(5, H - B - top);
+    return `M${x} ${H - B}V${top + r}q0 ${-r} ${r} ${-r}H${x + bar - r}q${r} 0 ${r} ${r}V${H - B}Z`;
+  };
+  el.innerHTML = `<svg width="${W}" height="${H}" aria-hidden="true">
+    ${ys.map((v) => `<line class="grid" x1="0" x2="${W - R}" y1="${y(v)}" y2="${y(v)}"/><text x="${W}" y="${y(v) + 4}" text-anchor="end">${esc(format(v))}</text>`).join('')}
+    ${days.map((d, i) => `${d.value > 0 ? `<path class="day-bar${i === chosen ? ' chosen' : ''}" d="${shape(i, d.value)}"/>` : ''}<text class="${i === chosen ? 'chosen' : ''}" x="${(i + 0.5) * slot}" y="${H - 8}" text-anchor="middle">${esc(parts(d.date).toLocaleDateString('en-GB', { weekday: 'short' }))}</text>`).join('')}
+    ${target ? `<line class="target" x1="0" x2="${W - R}" y1="${y(target)}" y2="${y(target)}"/>` : ''}</svg>`;
+  const pick = (i) => {
+    const next = Math.max(0, Math.min(6, i));
+    if (next === spec.chosen) return;
+    spec.chosen = next;
+    el.setAttribute('aria-valuenow', next + 1);
+    el.setAttribute('aria-valuetext', days[next].text);
+    drawDays(el, spec, W);
+    spec.onPick(next);
+  };
+  el.onpointerdown = el.onpointermove = (e) => {
+    if (e.type === 'pointermove' && !e.buttons) return;
+    pick(Math.floor((e.clientX - el.getBoundingClientRect().left) / slot));
   };
   el.onkeydown = (e) => {
     const move = { ArrowLeft: -1, ArrowDown: -1, ArrowRight: 1, ArrowUp: 1 }[e.key];

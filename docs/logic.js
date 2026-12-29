@@ -245,6 +245,17 @@ export function dayTotals(meals, date) {
   return out;
 }
 
+// One week of eating, Monday to Sunday. Averages cover days with meals logged,
+// and leave out today while there are other days to go on, as today isn't finished.
+export function foodWeek(meals, start, today) {
+  const days = Array.from({ length: 7 }, (_, i) => { const date = addDays(start, i); return { date, ...dayTotals(meals, date) }; });
+  const logged = days.filter((d) => d.count > 0);
+  const finished = logged.filter((d) => d.date !== today);
+  const used = finished.length ? finished : logged;
+  const mean = (key) => (used.length ? used.reduce((n, d) => n + d[key], 0) / used.length : null);
+  return { days, logged: logged.length, kcal: mean('kcal'), protein: mean('protein'), withoutToday: used.length < logged.length };
+}
+
 // --- Restoring a backup ---
 
 const isObj = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);

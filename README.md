@@ -27,6 +27,7 @@ Plain JavaScript with no dependencies. The app is in `docs/`:
 - `foods.js`: typical food values and the meal estimate. Saved meals refer to foods by name, so don't rename them
 - `sizes.js`: everyday sizes for products, such as a slice, tin or glass
 - `data/`: the full food lists, made by `tools/build_foods.py`. See `docs/data/LICENSE.md`
+- `icon-*.png`, `apple-touch-icon.png`: made from `tools/icon.html`
 - `sw.js`: the offline copy
 
 After changing a file, run these. The first updates the offline copy's version, without which phones keep the old app.
