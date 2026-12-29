@@ -89,17 +89,84 @@ export function streakNews(sessions) {
   return out;
 }
 
+// --- Calories burned: a rough estimate from body size, activity and time ---
+
+const between = (n, low, high) => Math.min(high, Math.max(low, n));
+// Straight lines between known points: [[x, y], ...]
+function along(points, x) {
+  const i = points.findIndex(([px]) => x <= px);
+  if (i === 0) return points[0][1];
+  if (i < 0) return points.at(-1)[1];
+  const [[x0, y0], [x1, y1]] = [points[i - 1], points[i]];
+  return y0 + ((x - x0) / (x1 - x0)) * (y1 - y0);
+}
+
+// kcal an hour at rest (Mifflin-St Jeor). Without an age or sex, assumes 35 and the middle of the two formulas.
+// Without a height, uses the standard 1 kcal per kg an hour.
+export function restingHour(kg, { cm, born, sex } = {}, year = new Date().getFullYear()) {
+  if (!cm) return kg;
+  const age = born ? between(year - born, 14, 100) : 35;
+  return Math.max(800, 10 * kg + 6.25 * cm - 5 * age + ({ male: 5, female: -161 }[sex] ?? -78)) / 24;
+}
+
+// How many times harder than rest (METs). Speeds use the ACSM walking and running formulas; the rest is from the Compendium of Physical Activities.
+export function cardioEffort(item) {
+  const name = `${item.ex} ${item.name ?? ''}`.toLowerCase();
+  const kmh = item.km > 0 && item.sec > 0 ? item.km / (item.sec / 3600) : null;
+  if (/run|jog|walk|treadmill|hik/.test(name)) {
+    const running = /run|jog/.test(name);
+    if (!kmh) return running ? 8.3 : /hik/.test(name) ? 6 : 3.5;
+    const metres = between(kmh, 2, 22) * 1000 / 60;
+    return (metres * (kmh > (running ? 6.5 : 8) ? 0.2 : 0.1) + 3.5) / 3.5;
+  }
+  if (/bik|cycl|spin/.test(name)) return kmh ? along([[10, 4], [16, 5.8], [20, 7], [24, 9], [28, 11], [32, 13]], kmh) : 7;
+  if (/row/.test(name)) {
+    if (!kmh) return 7;
+    const watts = 2.8 * (kmh / 3.6) ** 3; // how rowing machines work out power from pace
+    return along([[50, 4], [100, 7], [150, 8.5], [200, 12], [300, 15]], watts);
+  }
+  const usual = [[/stair|step/, 9], [/ellip|cross ?train/, 5], [/swim/, 6], [/skip|jump|rope/, 11], [/box|martial|hiit|circuit/, 8], [/ski/, 7], [/yoga|pilates|stretch/, 2.8], [/danc|aerobic|zumba/, 6.5]].find(([test]) => test.test(name));
+  return usual?.[1] ?? 6;
+}
+
+// weights: [{ date, kg }], oldest first. Uses the latest one up to the day, or the first after it.
+// Returns kcal for { strength, cardio, total }, or null without a body weight. Includes what you'd burn at rest.
+export function burned(session, weights, profile) {
+  const kg = (weights.findLast((w) => w.kg && w.date <= session.date) ?? weights.find((w) => w.kg))?.kg;
+  if (!kg) return null;
+  const rest = restingHour(kg, profile ?? {}, Number(session.date.slice(0, 4)));
+  let cardio = 0, cardioSec = 0, sets = 0;
+  for (const i of session.items) {
+    if (isCardio(i.type)) {
+      const sec = Math.min(i.sec ?? 0, 86400);
+      cardio += cardioEffort(i) * rest * (sec / 3600);
+      cardioSec += sec;
+    } else sets += i.sets.length;
+  }
+  let strength = 0;
+  if (sets) {
+    // No time logged: 3 minutes a set, with its rest. At most 8, in case the workout was left running.
+    const left = (session.minutes ?? 0) - cardioSec / 60;
+    const minutes = left > 0 ? between(left, sets, sets * 8) : sets * 3;
+    // Shorter rests are harder work: from light lifting (3.5) to vigorous (6).
+    strength = between(3 + (0.12 * sets) / (minutes / 60), 3.5, 6) * rest * (minutes / 60);
+  }
+  return { strength, cardio, total: strength + cardio };
+}
+
 // Weekly totals, oldest first, ending with this week. kind: gym | cardio.
 // Gym time is the whole visit; cardio counts only the cardio itself, wherever it was logged.
-export function weekly(sessions, today, kind, count = 12) {
+// burn(session) gives what burned() does.
+export function weekly(sessions, today, kind, count = 12, burn = () => null) {
   const start = addDays(weekStart(today), -7 * (count - 1));
-  const weeks = Array.from({ length: count }, (_, i) => ({ start: addDays(start, 7 * i), end: addDays(start, 7 * i + 6), workouts: 0, sec: 0, kg: 0, km: 0, paced: 0, untimed: 0 }));
+  const weeks = Array.from({ length: count }, (_, i) => ({ start: addDays(start, 7 * i), end: addDays(start, 7 * i + 6), workouts: 0, sec: 0, kg: 0, km: 0, paced: 0, untimed: 0, burned: 0 }));
   for (const s of sessions) {
     const week = weeks[Math.floor(daysBetween(start, s.date) / 7)];
     if (!week) continue;
     if (kind === 'gym') {
       if (!s.items.some((i) => !isCardio(i.type))) continue;
       week.workouts++;
+      week.burned += burn(s)?.total ?? 0;
       week.sec += (s.minutes ?? 0) * 60;
       week.kg += sessionTotals(s).kg;
       if (!s.minutes) week.untimed++;
@@ -108,6 +175,7 @@ export function weekly(sessions, today, kind, count = 12) {
     const cardio = s.items.filter((i) => isCardio(i.type));
     if (!cardio.length) continue;
     week.workouts++;
+    week.burned += burn(s)?.cardio ?? 0;
     for (const i of cardio) {
       week.sec += i.sec ?? 0;
       week.km += i.km ?? 0;
@@ -274,6 +342,7 @@ const isItemFood = (f) => isObj(f) && isText(f.name) && isNum(f.kcal) && isNum(f
 const isPart = (p) => isObj(p) && (p.item !== undefined ? isItemFood(p.item) && isText(p.unit) && isNum(p.qty) : p.food === undefined ? isText(p.name) && isNum(p.kcal) && isNum(p.protein) : isText(p.food) && isText(p.unit) && isNum(p.qty));
 const isMeal = (m) => isText(m.name) && isNum(m.kcal) && isNum(m.protein) && optional((v) => Array.isArray(v) && v.every(isPart))(m.parts);
 const SETTINGS = {
+  profile: (v) => isObj(v) && optional((n) => isNum(n) && n >= 100 && n <= 250)(v.cm) && optional((n) => isNum(n) && n >= 1900 && n <= 2100)(v.born) && optional((s) => ['male', 'female'].includes(s))(v.sex) && optional((u) => ['cm', 'ft'].includes(u))(v.unit),
   goal: (v) => Object.hasOwn(GOALS, v),
   rest: (v) => typeof v === 'boolean',
   targets: optional((v) => isObj(v) && isNum(v.kcal) && isNum(v.protein)),

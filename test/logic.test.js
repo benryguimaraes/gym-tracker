@@ -305,3 +305,47 @@ test('a week of eating', () => {
   assert.equal(L.foodWeek([meal('2026-12-28', 500, 20)], '2026-12-28', '2026-12-28').kcal, 500); // only today so far
   assert.equal(L.foodWeek([], '2026-12-28', '2026-12-28').kcal, null);
 });
+
+test('calories burned', () => {
+  const near = (a, b, by = 0.05) => assert.ok(Math.abs(a - b) <= b * by, `${a} should be near ${b}`);
+  const weights = [{ date: '2026-01-01', kg: 80 }, { date: '2026-06-01', cm: { waist: 80 } }, { date: '2026-12-01', kg: 75 }];
+  const cardio = (ex, km, sec, date = '2026-02-01') => ({ date, items: [{ ex, name: ex, type: 'cardio', km, sec }] });
+  // Without a height: METs x kg x hours. 10 km/h is about 10.5 METs, 5 km/h walking about 3.4.
+  near(L.burned(cardio('outdoor-run', 10, 3600), weights).total, 10.5 * 80);
+  near(L.burned(cardio('treadmill-walk', 5, 3600), weights).total, 3.4 * 80);
+  near(L.burned(cardio('outdoor-run', 10, 3600, '2026-12-20'), weights).total, 10.5 * 75); // weight at the time
+  near(L.burned(cardio('outdoor-run', 10, 3600, '2025-01-01'), weights).total, 10.5 * 80); // before the first weight
+  assert.equal(L.burned(cardio('outdoor-run', 10, 3600), []), null);
+  assert.equal(L.burned(cardio('outdoor-run', 0, 0), weights).total, 0);
+  // Body size: taller, younger and male use more.
+  const rest = (p) => L.restingHour(80, p, 2026) * 24;
+  assert.equal(rest({ cm: 180, born: 1996, sex: 'male' }), 1780);
+  assert.equal(rest({ cm: 180, born: 1996, sex: 'female' }), 1614);
+  assert.ok(rest({ cm: 190 }) > rest({ cm: 170 }));
+  // Faster is always harder.
+  for (const ex of ['outdoor-run', 'treadmill-walk', 'stationary-bike', 'rowing-machine']) {
+    const efforts = [4, 6, 9, 12, 16, 22, 40].map((kmh) => L.cardioEffort({ ex, km: kmh, sec: 3600 }));
+    assert.ok(efforts.every((e, i) => e >= 1 && e <= 22 && (i === 0 || e >= efforts[i - 1])), `${ex} ${efforts}`);
+  }
+  // Lifting: more sets in the same time is harder; a workout left running doesn't count for hours.
+  const gym = (n, minutes) => ({ date: '2026-02-01', minutes, items: [{ ex: 'x', type: 'weight', sets: Array(n).fill({ kg: 50, reps: 10 }) }] });
+  const burn = (n, m) => L.burned(gym(n, m), weights).total;
+  assert.ok(burn(20, 60) > burn(10, 60));
+  near(burn(20, 60), 5.4 * 80);
+  assert.equal(burn(10, 600), burn(10, 80));
+  assert.equal(burn(10, null), burn(10, 30));
+  const both = { ...gym(12, 60), items: [...gym(12).items, cardio('outdoor-run', 2.5, 900).items[0]] };
+  const b = L.burned(both, weights);
+  assert.equal(b.total, b.strength + b.cardio);
+  near(b.strength, L.burned(gym(12, 45), weights).total);
+  const burnOf = (s) => L.burned(s, weights);
+  assert.equal(Math.round(L.weekly([both], '2026-02-01', 'gym', 12, burnOf).at(-1).burned), Math.round(b.total));
+  assert.equal(Math.round(L.weekly([both], '2026-02-01', 'cardio', 12, burnOf).at(-1).burned), Math.round(b.cardio));
+});
+
+test('height and age survive a backup, and bad ones are left out', () => {
+  const read = (value) => L.readBackup(JSON.stringify({ sessions: [], settings: [{ id: 'profile', value }] })).lists.settings.length;
+  assert.equal(read({ cm: 180, born: 1990, sex: 'female', unit: 'ft' }), 1);
+  assert.equal(read({ cm: 180, born: null, sex: null, unit: 'cm' }), 1);
+  for (const bad of [{ cm: 5 }, { cm: 'tall' }, { cm: 180, sex: 'x' }, null]) assert.equal(read(bad), 0);
+});

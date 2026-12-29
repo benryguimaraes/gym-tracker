@@ -1,6 +1,6 @@
 // Keeps a copy of the app on the phone, so it opens without signal.
 // VERSION and LARGE must change whenever their files do: `npm run stamp` sets them, and `npm test` checks them.
-const VERSION = 'f6e2b9609fbb';
+const VERSION = 'f623cb964767';
 const LARGE = 'cc8afd171e5a';
 const FILES = [
   './', 'styles.css', 'app.js', 'ui.js', 'logic.js', 'store.js', 'exercises.js', 'foods.js', 'sizes.js', 'tutorials.js', 'manifest.webmanifest',

@@ -66,6 +66,9 @@ const goal = () => store.setting('goal', 'muscle');
 const bodyWeight = () => measurements().filter((m) => m.kg).at(-1)?.kg ?? null;
 const target = () => store.setting('targets', null) ?? L.targets(goal(), bodyWeight());
 const unit = (kind) => store.setting('units', {})[kind] ?? L.UNITS[kind][0];
+const profile = () => store.setting('profile', null) ?? {};
+const burned = (s) => memo('burned', () => new Map(sessions().map((x) => [x.id, L.burned(x, measurements(), profile())]))).get(s.id);
+const kcalText = (n) => `${L.fmt(Math.round(n / 5) * 5, 0)} kcal`;
 const loading = () => store.status.phase === 'loading';
 const none = (text) => h`<p class="empty">${loading() ? 'Loading your data…' : text}</p>`;
 
@@ -81,7 +84,7 @@ function sessionLine(s) {
   const t = L.sessionTotals(s);
   return [
     longDate(s.date), s.minutes && `${s.minutes} min`, t.sets && `${t.sets} set${t.sets === 1 ? '' : 's'}`,
-    t.kg && `${L.fmt(t.kg, 0)} kg lifted`, t.km && `${L.fmt(t.km, 2)} km`, !t.km && !t.sets && t.sec && L.clock(t.sec),
+    t.kg && `${L.fmt(t.kg, 0)} kg lifted`, t.km && `${L.fmt(t.km, 2)} km`, !t.km && !t.sets && t.sec && L.clock(t.sec), burned(s)?.total >= 5 && `about ${kcalText(burned(s).total)} burned`,
   ].filter(Boolean).join(' · ');
 }
 
@@ -236,9 +239,28 @@ const screens = {
 
   body() {
     const list = measurements();
-    return h`${header('Body measurements')}<div class="stack"><button class="primary" data-do="newMeasure">Add measurement</button></div>${!list.length && none('Track body weight, waist and more over time.')}
+    const { cm, born, sex } = profile();
+    const about = [cm && heightText(cm), born && `born ${born}`, sex].filter(Boolean).join(' · ');
+    return h`${header('Your body')}
+      <ul class="list"><li><button class="item" data-do="editProfile"><strong>${cm ? 'Height' : 'Add your height'}</strong><span class="small">${about || 'Used to estimate calories burned.'}</span></button></li></ul>
+      <div class="stack"><button class="primary" data-do="newMeasure">Add measurement</button></div>${!list.length && none('Track body weight, waist and more over time.')}
       ${MEASURES.map(([key, name, kind]) => chart(key, { title: name, head: name, points: list.filter((m) => measured(m, key)).map((m) => ({ date: m.date, value: measured(m, key), text: `${L.fmt(measured(m, key))} ${L.UNITS[kind][0]}` })) }))}
       ${list.length > 0 && h`<h2>Entries</h2><ul class="list">${[...list].reverse().slice(0, 30).map((m) => h`<li><button class="item" data-do="editMeasure" data-arg="${m.id}"><strong>${shortDate(m.date)}</strong><span class="small">${MEASURES.filter(([k]) => measured(m, k)).map(([k, name, kind]) => `${name} ${L.fmt(measured(m, k))} ${L.UNITS[kind][0]}`).join(' · ')}</span></button></li>`)}</ul>`}`;
+  },
+
+  profile() {
+    const f = S.form;
+    const toggle = (action, u) => h`<button class="unit" data-do="${action}" aria-label="Unit: ${u}. Change">${u}</button>`;
+    const box = (key, label, value) => h`<input id="f-${key}" data-in="${key}" inputmode="decimal" autocomplete="off" aria-label="${label}" value="${value}">`;
+    return h`${header('Height and weight')}<div class="stack">
+      <div><strong>Height</strong><span class="with-unit">${f.unit === 'cm' ? box('cm', 'Height in centimetres', f.cm) : h`${box('ft', 'Feet', f.ft)}<span class="between">ft</span>${box('inches', 'Inches', f.inches)}<span class="between">in</span>`}${toggle('heightUnit', f.unit)}</span></div>
+      ${f.weight ? h`<div><strong>Body weight</strong><span class="with-unit">${box('weight.v', 'Body weight', f.weight.v)}${toggle('profileWeightUnit', f.weight.u)}</span></div>` : h`<p>Body weight: ${L.fmt(bodyWeight())} kg. To update it, go back and tap Add measurement.</p>`}</div>
+      <h2>For a closer estimate</h2><p class="small">Optional. These change how much energy your body uses. They stay on this phone.</p>
+      <div class="fields">${field('Year you were born', 'born', f.born, 'num')}<label>Sex<select id="f-sex" data-in="sex">${[['', 'Not set'], ['female', 'Female'], ['male', 'Male']].map(([id, name]) => h`<option value="${id}" ${id === f.sex ? h`selected` : ''}>${name}</option>`)}</select></label></div>${issue()}
+      <h2>How calories burned are worked out</h2>
+      <p class="small">From your height and weight, how long you trained, and what you did. Cardio uses your speed when you log a distance. Lifting uses your time and number of sets. It includes what you’d burn at rest.</p>
+      <p class="small">It’s a rough guide and can easily be 20 to 30% out. Suggested calorie targets already allow for regular training, so there’s no need to eat back what you burn.</p>
+      <div class="actions"><div><button class="second" data-do="back">Cancel</button><button class="primary" data-do="saveProfile">Save</button></div></div>`;
   },
 
   measure() {
@@ -266,7 +288,7 @@ const screens = {
     return h`${header('Settings')}
       <h2>Your goal</h2>${segments('goal', Object.entries(L.GOALS).map(([id, g]) => [id, g.name]), goal())}
       <p class="small">${L.GOALS[goal()].note}. Aim for ${L.LOW} to ${L.HIGH} reps per set. Your goal also sets the suggested food targets.</p>
-      <h2>Body measurements</h2><button class="second" data-do="go" data-arg="body">Body weight and measurements</button>
+      <h2>Your body</h2><button class="second" data-do="go" data-arg="body">Height, weight and measurements</button>
       <h2>Rest between sets</h2>
       <label class="check"><input type="checkbox" id="f-rest" data-do="toggleRest" ${store.setting('rest', true) ? h`checked` : ''}>Show rest countdown between sets</label>
       <p class="small">Silent and on screen only, so your music and videos keep playing.</p>
@@ -489,6 +511,20 @@ function cardioText(item) {
 }
 
 const MEASURES = [['weight', 'Body weight', 'weight'], ['waist', 'Waist', 'length'], ['chest', 'Chest', 'length'], ['arms', 'Upper arm', 'length'], ['hips', 'Hips', 'length'], ['thighs', 'Thigh', 'length']];
+// Height is typed in cm, or in feet and inches.
+function heightFields(cm) {
+  const whole = cm ? Math.round(cm / 2.54) : null;
+  return cm ? { cm: String(L.round(cm)), ft: String(Math.floor(whole / 12)), inches: String(whole % 12) } : { cm: '', ft: '', inches: '' };
+}
+// undefined when left empty, null when it isn't a number
+function typedHeight(f) {
+  const empty = (v) => String(v).trim() === '';
+  if (f.unit === 'cm') return empty(f.cm) ? undefined : L.parseNum(f.cm);
+  if (empty(f.ft) && empty(f.inches)) return undefined;
+  const ft = L.parseNum(f.ft), inches = empty(f.inches) ? 0 : L.parseNum(f.inches);
+  return ft === null || inches === null || inches >= 12 ? null : (ft * 12 + inches) * 2.54;
+}
+const heightText = (cm) => (profile().unit === 'ft' ? `${L.fmt(cm, 0)} cm (${heightFields(cm).ft} ft ${heightFields(cm).inches} in)` : `${L.fmt(cm)} cm`);
 const measured = (m, key) => (key === 'weight' ? m.kg : m.cm?.[key]);
 
 // --- Progress ---
@@ -497,21 +533,22 @@ const WEEK_STATS = {
   gym: (w) => [['Time', L.duration(w.sec)], ['Workouts', w.workouts], ['Weight lifted', `${L.fmt(w.kg, 0)} kg`]],
   cardio: (w) => [['Distance', `${L.fmt(w.km, 2)} km`], ['Time', L.duration(w.sec)], ['Pace', w.km > 0 ? `${L.clock(w.paced / w.km)} /km` : '-']],
 };
+const weekStats = (w) => [...WEEK_STATS[S.kind](w), ...(bodyWeight() ? [['Burned', kcalText(w.burned)]] : [])];
 const stats = (rows) => h`<dl class="stats">${rows.map(([name, value]) => h`<div><dt>${name}</dt><dd>${value}</dd></div>`)}</dl>`;
 
 function weekHead(w) {
   return h`<h2>${weekRange(w.start, w.end)}</h2>`;
 }
-const weekBody = (w) => h`${stats(WEEK_STATS[S.kind](w))}${w.untimed > 0 && h`<p class="small">${w.untimed === 1 ? '1 workout has' : `${w.untimed} workouts have`} no time logged. Open ${w.untimed === 1 ? 'it' : 'them'} in Activities to add it.</p>`}`;
+const weekBody = (w) => h`${stats(weekStats(w))}${w.untimed > 0 && h`<p class="small">${w.untimed === 1 ? '1 workout has' : `${w.untimed} workouts have`} no time logged. Open ${w.untimed === 1 ? 'it' : 'them'} in Activities to add it.</p>`}`;
 
 function weekCard() {
-  const weeks = L.weekly(sessions(), today(), S.kind);
+  const weeks = L.weekly(sessions(), today(), S.kind, 12, burned);
   const found = weeks.findIndex((w) => w.start === S.week);
   const chosen = found < 0 ? weeks.length - 1 : found;
   // Cardio without any distance, such as the stair climber, is charted by time.
   const byKm = S.kind === 'cardio' && (weeks.some((w) => w.km > 0) || !weeks.some((w) => w.sec > 0));
   const long = !byKm && Math.max(...weeks.map((w) => w.sec)) > 5400;
-  const text = (w) => `${weekRange(w.start, w.end)}: ${WEEK_STATS[S.kind](w).map(([name, value]) => `${name} ${value}`).join(', ')}`;
+  const text = (w) => `${weekRange(w.start, w.end)}: ${weekStats(w).map(([name, value]) => `${name} ${value}`).join(', ')}`;
   return h`<section class="weekly"><div class="row"><div class="grow" id="week-head">${weekHead(weeks[chosen])}</div>
       <span class="pick">${S.kind === 'gym' ? icons.log : icons.activities}<select id="kind" data-do="kind" aria-label="Show">${[['gym', 'Gym'], ['cardio', 'Cardio']].map(([id, name]) => h`<option value="${id}" ${id === S.kind ? h`selected` : ''}>${name}</option>`)}</select>${icons.down}</span></div>
     <div id="week-body" aria-live="polite">${weekBody(weeks[chosen])}</div>
@@ -525,12 +562,16 @@ function weekCard() {
         $('week-head').innerHTML = h`${weekHead(weeks[i])}`;
         $('week-body').innerHTML = h`${weekBody(weeks[i])}`;
       },
-    })}</section>`;
+    })}
+    ${!loading() && (!bodyWeight() || !profile().cm) && h`<button class="link" data-do="editProfile">Add your ${bodyWeight() ? 'height' : profile().cm ? 'weight' : 'height and weight'} ${bodyWeight() ? 'for better estimates of' : 'to see'} calories burned</button>`}</section>`;
 }
 
+const burnedOn = (from, to = from) => sessions().reduce((n, s) => n + (s.date >= from && s.date <= to ? burned(s)?.total ?? 0 : 0), 0);
 function foodDayText(d) {
-  if (!d.count) return h`<p><strong>${longDate(d.date)}</strong> ${d.date > today() ? 'Still to come' : 'No meals logged'}</p>${d.date <= today() && h`<button class="link" data-do="seeMeals" data-arg="${d.date}">Add meals</button>`}`;
-  return h`<p><strong>${longDate(d.date)}</strong> ${L.fmt(d.kcal, 0)} kcal · ${L.fmt(d.protein, 0)} g protein</p><button class="link" data-do="seeMeals" data-arg="${d.date}">See meals</button>`;
+  const active = burnedOn(d.date);
+  const extra = active >= 5 && h`<span class="small">About ${kcalText(active)} burned in workouts</span>`;
+  if (!d.count) return h`<p><strong>${longDate(d.date)}</strong> ${d.date > today() ? 'Still to come' : 'No meals logged'}${extra}</p>${d.date <= today() && h`<button class="link" data-do="seeMeals" data-arg="${d.date}">Add meals</button>`}`;
+  return h`<p><strong>${longDate(d.date)}</strong> ${L.fmt(d.kcal, 0)} kcal · ${L.fmt(d.protein, 0)} g protein${extra}</p><button class="link" data-do="seeMeals" data-arg="${d.date}">See meals</button>`;
 }
 function foodCard() {
   const now = L.weekStart(today());
@@ -541,12 +582,14 @@ function foodCard() {
   // Start on the day last tapped, or the latest one with meals.
   const picked = days.findIndex((d) => d.date === S.foodPick);
   const chosen = picked >= 0 ? picked : Math.max(0, days.findLastIndex((d) => d.count > 0));
+  const active = burnedOn(start, L.addDays(start, 6));
   const gap = aim && kcal !== null ? Math.round((kcal - aim.kcal) / 10) * 10 : null;
   return h`<section class="weekly" aria-label="Calories from meals"><h2>Calories</h2>
     <div class="row pager"><button class="square" data-do="foodWeek" data-arg="${L.addDays(start, -7)}" aria-label="Previous week" ${start <= first ? h`disabled` : ''}>${icons.back}</button><span class="grow">${start === now ? 'This week' : weekRange(start, L.addDays(start, 6))}</span>
       <button class="square" data-do="foodWeek" data-arg="${L.addDays(start, 7)}" aria-label="Next week" ${start >= now ? h`disabled` : ''}>${icons.next}</button></div>
     ${logged ? h`${stats([['Calories a day', `${L.fmt(kcal, 0)} kcal`], ['Protein a day', `${L.fmt(protein, 0)} g`], ['Days logged', `${logged} of 7`]])}
       ${gap !== null && h`<p>${Math.abs(gap) < 50 ? 'On average, right around your daily target.' : `On average, ${L.fmt(Math.abs(gap), 0)} kcal ${gap > 0 ? 'over' : 'under'} your daily target.`}</p>`}
+      ${active >= 5 && h`<p>Your workouts burned about ${kcalText(active)} ${start === now ? 'so far this week' : 'that week'}.</p>`}
       ${dayChart('food', {
         days: days.map((d) => ({ date: d.date, value: d.kcal, text: `${longDate(d.date)}: ${d.count ? `${L.fmt(d.kcal, 0)} kcal, ${L.fmt(d.protein, 0)} g protein` : 'no meals logged'}` })),
         chosen, target: aim?.kcal, label: 'Calories per day', format: (v) => L.fmt(v, 0),
@@ -575,6 +618,7 @@ function activity(s) {
   const pace = L.pace(s.items.reduce((n, i) => n + (i.km > 0 ? i.sec : 0), 0), t.km);
   const rows = cardio ? [t.km > 0 && ['Distance', `${L.fmt(t.km, 2)} km`], pace && ['Pace', `${L.clock(pace)} /km`], ['Time', L.duration(t.sec)]]
     : [['Time in gym', s.minutes ? L.duration(s.minutes * 60) : 'Not logged'], ['Sets', t.sets], t.kg > 0 && ['Weight lifted', `${L.fmt(t.kg, 0)} kg`]];
+  if (burned(s)?.total >= 5) rows.push(['Burned', `about ${kcalText(burned(s).total)}`]);
   const wins = [...(recs().news[s.id] ?? []).map((r) => `New record: ${recordText(r)}`), streaks()[s.id] && `You reached a ${streaks()[s.id]} week streak`].filter(Boolean);
   return h`<li class="activity"><p class="small">${shortDate(s.date)}${start}</p>
     <div class="row"><h2 class="grow">${s.name}</h2><button class="link" data-do="editSession" data-arg="${s.id}" aria-label="Edit ${s.name}, ${shortDate(s.date)}">Edit</button></div>
@@ -1057,6 +1101,32 @@ const act = {
   kind: (_, el) => setS({ kind: el.value }),
   foodWeek: (start) => setS({ foodWeek: start === L.weekStart(today()) ? null : start, foodPick: null }),
   seeMeals(date) { S.foodDay = date === today() ? null : date; tab('food'); },
+  editProfile() {
+    const { cm, born, sex, unit: u } = profile();
+    S.form = { unit: u ?? 'cm', ...heightFields(cm), born: born ?? '', sex: sex ?? '', weight: bodyWeight() ? null : { v: '', u: unit('weight') } };
+    go('profile');
+  },
+  heightUnit() {
+    const f = S.form;
+    Object.assign(f, heightFields(typedHeight(f) ?? undefined), { unit: f.unit === 'cm' ? 'ft' : 'cm' });
+    render();
+  },
+  profileWeightUnit() { const w = S.form.weight; w.u = L.UNITS.weight.find((u) => u !== w.u); rememberUnit('weight', w.u); render(); },
+  saveProfile() {
+    const f = S.form;
+    const cm = typedHeight(f);
+    if (cm === null || (cm !== undefined && !(cm >= 100 && cm <= 250))) return fail('Check your height. It should be between 100 and 250 cm (3 ft 4 in and 8 ft 2 in).');
+    const born = String(f.born).trim() === '' ? null : L.parseNum(f.born), year = new Date().getFullYear();
+    if (born !== null && !(Number.isInteger(born) && born >= year - 110 && born <= year - 5) || (String(f.born).trim() !== '' && born === null)) return fail('Enter the year you were born, such as 1993.');
+    const typed = f.weight && String(f.weight.v).trim() !== '';
+    const kg = typed ? L.toMetric(f.weight.v, f.weight.u) : null;
+    if (typed && !(kg >= 20 && kg <= 400)) return fail('Check your body weight. It should be between 20 and 400 kg.');
+    if (cm === undefined && !typed && born === null && !f.sex && !profile().cm) return fail('Enter your height.');
+    store.saveSetting('profile', { cm: cm ?? null, born, sex: f.sex || null, unit: f.unit });
+    if (typed) store.put('measurements', { id: store.newId(), date: today(), kg, cm: {}, typed: { weight: { ...f.weight } } });
+    back();
+    toast('Saved');
+  },
   newMeasure() { S.form = { id: store.newId(), date: today(), ...Object.fromEntries(MEASURES.map(([k, , kind]) => [k, { v: '', u: unit(kind) }])) }; go('measure'); },
   editMeasure(id) {
     const m = store.one('measurements', id);

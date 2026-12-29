@@ -20,7 +20,7 @@ Plain JavaScript with no dependencies. The app is in `docs/`:
 
 - `app.js`: screens and actions
 - `ui.js`: safe HTML templates, icons and charts
-- `logic.js`: units, weekly totals, records, streaks, suggestions, targets and backup checks
+- `logic.js`: units, calories burned, weekly totals, records, streaks, suggestions, targets and backup checks
 - `store.js`: saved data (IndexedDB)
 - `exercises.js`: the starter exercises
 - `tutorials.js` and `img/`: how to do each strength exercise
