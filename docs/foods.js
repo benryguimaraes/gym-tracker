@@ -45,6 +45,14 @@ const FOOD = {
     ['Almonds', 590, 21, { handful: 30, ...G }], ['Cashews', 570, 18, { handful: 30, ...G }], ['Peanuts', 575, 26, { handful: 30, ...G }], ['Walnuts', 655, 15, { handful: 30, ...G }], ['Peanut butter', 595, 24, spoon(20)], ['Chia seeds', 486, 17, spoon(13)],
     ['Protein powder', 390, 78, { scoop: 30, ...G }], ['Protein bar', 360, 33, { bar: 60, ...G }], ['Muesli bar', 430, 7, { bar: 32, ...G }], ['Chocolate', 540, 7, { square: 10, ...G }], ['Biscuit', 480, 6, { biscuit: 14, ...G }], ['Potato crisps', 530, 6.5, { 'small packet': 45, ...G }],
   ],
+  'Prepared dishes': [
+    ['Chicken schnitzel', 245, 19, { schnitzel: 180, ...G }], ['Roast chicken', 215, 26, { serve: 130, ...G }], ['Meatballs', 230, 16, { meatball: 30, ...G }], ['Battered fish', 230, 14, { piece: 150, ...G }], ['Fish fingers', 215, 13, { finger: 25, ...G }], ['Falafel', 300, 12, { ball: 28, ...G }],
+    ['Lasagne', 140, 8, { serve: 350, ...G }], ['Mac and cheese', 170, 7, { serve: 300, ...G }], ['Gnocchi', 160, 4, { serve: 250, ...G }], ['Risotto', 145, 4, { serve: 350, ...G }], ['Fried rice', 170, 5.5, { serve: 300, ...cup(160) }], ['Pad thai', 165, 8, { serve: 400, ...G }],
+    ['Pho', 60, 4.5, { bowl: 700, ...G }], ['Ramen', 95, 5, { bowl: 600, ...G }], ['Laksa', 105, 5.5, { bowl: 600, ...G }], ['Pumpkin soup', 55, 1.2, { bowl: 350, ...G }], ['Chicken noodle soup', 45, 3, { bowl: 350, ...G }],
+    ['Dumplings', 200, 9, { dumpling: 22, ...G }], ['Kebab', 205, 11, { kebab: 380, ...G }], ['Burrito', 190, 9, { burrito: 400, ...G }], ['Banh mi', 215, 11, { roll: 280, ...G }], ['Sausage roll', 290, 9, { 'sausage roll': 120, ...G }], ['Quiche', 240, 9, { slice: 150, ...G }],
+    ['Coleslaw', 120, 1.3, { serve: 120, ...G }], ['Potato salad', 140, 2, { serve: 150, ...G }], ['Hash brown', 220, 2.5, { 'hash brown': 60, ...G }], ['Naan', 290, 9, { piece: 90, ...G }], ['Taco shell', 470, 7, { shell: 13, ...G }], ['Corn chips', 490, 6.5, { handful: 25, ...G }],
+    ['Pancake', 225, 6.5, { pancake: 60, ...G }], ['Croissant', 405, 8.5, { croissant: 60, ...G }], ['Acai bowl', 130, 2, { bowl: 400, ...G }],
+  ],
   'Takeaway and drinks': [
     ['Pizza', 265, 11, { slice: 105, pizza: 840, ...G }], ['Hamburger', 250, 13, { burger: 220, ...G }], ['Meat pie', 240, 8.5, { pie: 175, ...G }], ['Sushi roll', 145, 5.5, { roll: 110, ...G }], ['Fried chicken', 270, 22, { piece: 110, ...G }],
     ['Flat white or latte', 55, 3, cup(240)], ['Orange juice', 45, 0.7, { glass: 250, ...G }], ['Soft drink', 42, 0, { can: 375, ...G }], ['Beer', 43, 0.5, { can: 375, ...G }], ['Wine', 83, 0.1, { glass: 150, ...G }],
@@ -53,7 +61,7 @@ const FOOD = {
 const EXTRA = {
   'Oils and spreads': [['Olive oil', 884, 0, spoon(18)], ['Vegetable oil', 884, 0, spoon(18)], ['Butter', 717, 0.9, spoon(18)], ['Cream cheese', 340, 6, spoon(20)], ['Honey', 304, 0.3, spoon(28)], ['Jam', 260, 0.4, spoon(26)], ['Maple syrup', 260, 0, spoon(26)], ['Yeast spread', 190, 25, { tsp: 5, ...G }], ['Sugar', 387, 0, { tsp: 4, ...G }]],
   Sauces: [
-    ['Aioli', 680, 1, spoon(19)], ['Barbecue sauce', 170, 0.8, spoon(23)], ['Coconut milk', 190, 1.9, { ...cup(250), tin: 400, g: 1 }], ['Cream', 340, 2, { ...spoon(20), ...cup(250) }], ['Creamy pasta sauce', 170, 2.5, cup(250)], ['Curry sauce', 120, 2, cup(250)], ['Gravy', 45, 1, { ...spoon(20), ...cup(250) }], ['Guacamole', 155, 2, spoon(20)],
+    ['Aioli', 680, 1, spoon(19)], ['Barbecue sauce', 170, 0.8, spoon(23)], ['Coconut milk', 190, 1.9, { ...cup(250), tin: 400, g: 1 }], ['Cream', 340, 2, { ...spoon(20), ...cup(250) }], ['Creamy pasta sauce', 170, 2.5, cup(250)], ['Curry sauce', 120, 2, cup(250)], ['Creamy curry sauce', 150, 2.5, cup(250)], ['Hollandaise', 480, 2.5, spoon(20)], ['Gravy', 45, 1, { ...spoon(20), ...cup(250) }], ['Guacamole', 155, 2, spoon(20)],
     ['Hummus', 240, 7.5, spoon(20)], ['Mayonnaise', 680, 1, spoon(19)], ['Mustard', 80, 4, spoon(20)], ['Oyster sauce', 90, 1.5, spoon(23)], ['Pesto', 460, 5, spoon(20)], ['Salad dressing', 300, 0.5, spoon(20)], ['Salsa', 35, 1.5, spoon(20)], ['Sour cream', 195, 2.5, spoon(20)],
     ['Soy sauce', 55, 8, spoon(22)], ['Sriracha', 93, 2, spoon(22)], ['Sweet chilli sauce', 200, 0.5, spoon(24)], ['Tahini', 600, 17, spoon(20)], ['Teriyaki sauce', 100, 5, spoon(23)], ['Tomato pasta sauce', 55, 1.6, cup(250)], ['Tomato sauce', 110, 1.2, spoon(22)], ['Tzatziki', 100, 4, spoon(20)], ['Vinegar', 40, 0, spoon(20)],
   ],
@@ -69,7 +77,7 @@ export const FOODS = new Map([...list(FOOD, 'food'), ...list(EXTRA, 'extra')].ma
 const ALSO = {
   courgette: 'zucchini', aubergine: 'eggplant', shrimp: 'prawns', pepper: 'capsicum', yogurt: 'yoghurt', fries: 'hot chips', ketchup: 'tomato sauce', bbq: 'barbecue', vegemite: 'yeast spread', marmite: 'yeast spread',
   basil: 'herbs', parsley: 'herbs', coriander: 'herbs', rosemary: 'herbs', thyme: 'herbs', oregano: 'herbs', dill: 'herbs', mint: 'herbs', chives: 'herbs', paprika: 'spices', cumin: 'spices', turmeric: 'spices', cinnamon: 'spices',
-  whey: 'protein powder', tortilla: 'wrap', toast: 'bread', ground: 'mince', oatmeal: 'oats', porridge: 'oats', cod: 'white fish', barramundi: 'white fish', snapper: 'white fish', coke: 'soft drink', cappuccino: 'latte', weetbix: 'wheat biscuit', lettuce: 'salad', rocket: 'salad', yam: 'sweet potato',
+  whey: 'protein powder', tortilla: 'wrap', toast: 'bread', ground: 'mince', oatmeal: 'oats', porridge: 'oats', cod: 'white fish', barramundi: 'white fish', snapper: 'white fish', coke: 'soft drink', cappuccino: 'latte', weetbix: 'wheat biscuit', lasagna: 'lasagne', gyoza: 'dumplings', lettuce: 'salad', rocket: 'salad', yam: 'sweet potato',
 };
 const stem = (w) => (w.length > 5 ? w.replace(/(ies|es|s|y)$/, '') : w.length > 3 ? w.replace(/s$/, '') : w);
 export function findFoods(text, kind) {

@@ -25,6 +25,7 @@ Plain JavaScript with no dependencies. The app is in `docs/`:
 - `exercises.js`: the starter exercises
 - `tutorials.js` and `img/`: how to do each strength exercise
 - `foods.js`: typical food values and the meal estimate. Saved meals refer to foods by name, so don't rename them
+- `meals.js`: common meals, made up of the foods in `foods.js`
 - `sizes.js`: everyday sizes for products, such as a slice, tin or glass
 - `data/`: the full food lists, made by `tools/build_foods.py`. See `docs/data/LICENSE.md`
 - `icon-*.png`, `apple-touch-icon.png`: made from `tools/icon.html`

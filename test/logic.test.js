@@ -5,6 +5,7 @@ import { STARTERS, mergeExercises } from '../docs/exercises.js';
 import { readFileSync } from 'node:fs';
 import { household } from '../docs/sizes.js';
 import { COOKING, FOODS, estimate, findFoods, grams, parseList, quantity, readRow, searchList, step } from '../docs/foods.js';
+import { COMMON_MEALS, findMeals } from '../docs/meals.js';
 import { TUTORIALS } from '../docs/tutorials.js';
 
 const lift = (id, date, sets, extra = {}) => ({
@@ -348,4 +349,23 @@ test('height and age survive a backup, and bad ones are left out', () => {
   assert.equal(read({ cm: 180, born: 1990, sex: 'female', unit: 'ft' }), 1);
   assert.equal(read({ cm: 180, born: null, sex: null, unit: 'cm' }), 1);
   for (const bad of [{ cm: 5 }, { cm: 'tall' }, { cm: 180, sex: 'x' }, null]) assert.equal(read(bad), 0);
+});
+
+test('common meals', () => {
+  assert.ok(COMMON_MEALS.length > 80);
+  assert.equal(new Set(COMMON_MEALS.map((m) => m.name)).size, COMMON_MEALS.length);
+  for (const m of COMMON_MEALS) {
+    for (const p of m.parts) assert.ok(FOODS.get(p.food)?.units[p.unit] > 0 && p.qty > 0 && Number.isInteger(p.qty * 4), `${m.name}: ${JSON.stringify(p)}`);
+    const { kcal, protein } = estimate(m.parts);
+    assert.ok(kcal >= 100 && kcal <= 1500 && protein >= 4 && protein <= 90, `${m.name}: ${kcal} kcal, ${protein} g`);
+    assert.ok(estimate(m.parts, 'large').kcal >= kcal, m.name); // cups, spoons and scoops stay the same
+  }
+  const first = (text) => findMeals(text)[0]?.name;
+  assert.equal(first('chicken parma'), 'Chicken parma, chips and salad');
+  assert.equal(first('Parmi'), 'Chicken parma, chips and salad');
+  assert.equal(first('a sausage pasta'), 'Sausage pasta');
+  assert.equal(first('spag bol'), 'Spaghetti bolognese');
+  assert.equal(first('shepherds pie'), 'Shepherd’s pie');
+  assert.equal(first('weetbix'), 'Weet-Bix and milk');
+  assert.equal(first('zzz'), undefined);
 });

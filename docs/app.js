@@ -3,6 +3,7 @@ import { GROUPS, mergeExercises } from './exercises.js';
 import * as store from './store.js';
 import { COOKING, FOODS, SERVES, estimate, findFoods, foodOf, grams, indexNames, lists, loadLists, nameOf, quantity, readRow, searchList, step } from './foods.js';
 import { household, isContainer } from './sizes.js';
+import { COMMON_MEALS, findMeals } from './meals.js';
 import { TUTORIALS } from './tutorials.js';
 import { barbell, chart, clearCharts, dayChart, drawCharts, h, icons, logo, longDate, shortDate, weekChart, weekRange } from './ui.js';
 
@@ -210,6 +211,7 @@ const screens = {
       ${segments('mealMode', [['', 'Estimate for me'], ['manual', 'I know the numbers']], m.manual ? 'manual' : '')}
       <div class="stack">${field(m.manual ? 'Meal name' : 'Meal name (optional)', 'name', m.name)}</div>
       ${m.manual ? h`<div class="fields">${field('Calories (kcal)', 'kcal', m.kcal, 'num')}${field('Protein (g)', 'protein', m.protein, 'num')}</div>` : h`
+        ${!m.parts.length && h`<div class="stack"><button class="second" data-do="pickMeal">Choose a common meal</button></div>`}
         <h2>Serve size</h2>${segments('serve', Object.entries(SERVES).map(([id, [name]]) => [id, name]), m.serve)}
         <p class="small">How big the pieces were, such as a small or large fillet. Tins, packs, cups, spoons and grams stay the same.</p>
         <h2>Ingredients</h2>${list(parts.filter((x) => !isSauce(x)))}
@@ -337,10 +339,11 @@ const KINDS = { weight: 'Weight and reps', body: 'Body weight and reps', time: '
 const sameKind = (a, b) => a === b || [a, b].every((k) => k === 'weight' || k === 'body');
 const isUsed = (id) => [...sessions(), ...routines(), S.live, ...S.stack.map((s) => s.under?.form)].some((w) => w?.items?.some((i) => i.ex === id));
 
-const PICKERS = { exercise: 'Add exercise', food: 'Add ingredient', extra: 'Add sauce, oil or herb' };
+const PICKERS = { exercise: 'Add exercise', food: 'Add ingredient', extra: 'Add sauce, oil or herb', meals: 'Common meals' };
+const pickerList = () => (S.picker.meals ? mealResults() : S.picker.foods ? foodResults() : pickerResults());
 function pickerScreen() {
-  return h`<div class="head"><button class="square" data-do="closePicker" aria-label="Back">${icons.back}</button><h1>${PICKERS[S.picker.foods ?? 'exercise']}</h1></div>
-    <label>Search<input id="search" data-in="search" autocomplete="off" value="${S.picker.search}"></label><div id="results">${S.picker.foods ? foodResults() : pickerResults()}</div>`;
+  return h`<div class="head"><button class="square" data-do="closePicker" aria-label="Back">${icons.back}</button><h1>${PICKERS[S.picker.meals ? 'meals' : S.picker.foods ?? 'exercise']}</h1></div>
+    <label>Search<input id="search" data-in="search" autocomplete="off" value="${S.picker.search}"></label><div id="results">${pickerList()}</div>`;
 }
 const pickList = (groups, list, action, edit) => groups.map((g) => {
   const inGroup = list.filter((e) => e.group === g);
@@ -351,6 +354,24 @@ function pickerResults() {
   const list = matching([...exercises().values()].filter((e) => !e.hidden), text);
   return h`<div class="stack"><button class="second" data-do="newFromPicker">${text ? `Add “${text}” as a new exercise` : 'Add a new exercise'}</button></div>
     ${!list.length && h`<p class="empty">No match in your exercises.</p>`}${pickList(GROUPS, list, 'addExercise', 'editFromPicker')}`;
+}
+// A food you've edited is used with your numbers.
+const mealParts = (meal) => meal.parts.map((p) => {
+  const mine = myFoods().get(p.food);
+  if (!mine || mine.hidden) return { ...p };
+  const item = asItem(mine);
+  return p.unit in item.units ? { item, qty: p.qty, unit: p.unit } : { item, qty: Math.round(grams(p)), unit: 'g' };
+});
+const mealRow = (meal) => {
+  const { kcal, protein } = estimate(mealParts(meal));
+  return h`<li><button class="item" data-do="addCommonMeal" data-arg="${COMMON_MEALS.indexOf(meal)}"><strong>${meal.name}</strong><span class="small">About ${L.fmt(kcal, 0)} kcal · ${L.fmt(protein, 0)} g protein</span></button></li>`;
+};
+function mealResults() {
+  const list = findMeals(S.picker.search);
+  const groups = [...new Set(COMMON_MEALS.map((m) => m.group))];
+  if (!list.length) return h`<p class="empty">No match. Go back and add the ingredients instead.</p>`;
+  if (S.picker.search.trim()) return h`<ul class="list">${list.map(mealRow)}</ul>`;
+  return h`<p class="small">Pick the closest one, then change or remove any part of it.</p>${groups.map((g) => h`<h2>${g}</h2><ul class="list">${list.filter((m) => m.group === g).map(mealRow)}</ul>`)}`;
 }
 function foodResults() {
   const text = S.picker.search.trim();
@@ -378,9 +399,10 @@ function foodResults() {
     return { total, html: total > 0 && h`<h2>${title}</h2><ul class="list">${hits.map((i) => row('addListed', `${name}.${i}`, readRow(lists[name].rows[i])))}</ul>
       ${total > hits.length && h`<p class="small">Showing ${hits.length} of ${L.fmt(total, 0)}. Add a brand or another word to narrow it down.</p><button class="link" data-do="moreFoods">Show more</button>`}` };
   };
+  const dishes = kind === 'food' && text.length > 2 ? findMeals(text).slice(0, 5) : [];
   const everyday = from('foods', 'Everyday foods'), products = from('products', 'Supermarket products');
-  return h`${yours}${common.length > 0 && h`<h2>Common</h2><ul class="list">${common.map((f) => row('addFood', f.id, f))}</ul>`}${everyday.html}${products.html}
-    ${note ? h`<p class="small">${note}</p>` : !kept.length && !common.length && !everyday.total && !products.total && h`<p class="empty">No match. Try fewer words, or add it yourself.</p>`}${add}${own}${deleted}`;
+  return h`${yours}${common.length > 0 && h`<h2>Common</h2><ul class="list">${common.map((f) => row('addFood', f.id, f))}</ul>`}${dishes.length > 0 && h`<h2>Whole meals</h2><ul class="list">${dishes.map(mealRow)}</ul>`}${everyday.html}${products.html}
+    ${note ? h`<p class="small">${note}</p>` : !kept.length && !common.length && !dishes.length && !everyday.total && !products.total && h`<p class="empty">No match. Try fewer words, or add it yourself.</p>`}${add}${own}${deleted}`;
 }
 // Searches changed foods by their new and original names.
 function findMine(text, matches) {
@@ -964,6 +986,16 @@ const act = {
   },
   serve(id) { S.form.serve = id; render(); },
   cook(_, el) { S.form.cook = el.value; render(); },
+  pickMeal() { problem = ''; setS({ picker: { search: '', meals: true } }); scrollTo(0, 0); },
+  addCommonMeal(i) {
+    const f = S.form, meal = COMMON_MEALS[i];
+    if (!f.parts.length && !f.name?.trim()) f.name = meal.name;
+    f.parts.push(...mealParts(meal));
+    S.picker = null;
+    render();
+    scrollTo(0, 0);
+    toast(`${meal.name} added`);
+  },
   pickFood(kind) { problem = ''; const loaded = loadLists(); // first, so the screen can say it's loading
     setS({ picker: { search: '', foods: kind } });
     scrollTo(0, 0);
@@ -1262,7 +1294,7 @@ document.addEventListener('input', (e) => {
   if (key === 'search') {
     S.picker.search = e.target.value;
     S.picker.more = undefined;
-    if (S.picker.foods) showFoods(); else $('results').innerHTML = h`${pickerResults()}`;
+    $('results').innerHTML = h`${pickerList()}`;
     return;
   }
   if (key === 'howSearch') {
