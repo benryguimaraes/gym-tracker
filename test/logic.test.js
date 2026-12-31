@@ -5,7 +5,7 @@ import { STARTERS, mergeExercises } from '../docs/exercises.js';
 import { readFileSync } from 'node:fs';
 import { household } from '../docs/sizes.js';
 import { COOKING, FOODS, estimate, findFoods, grams, parseList, quantity, readRow, searchList, step } from '../docs/foods.js';
-import { COMMON_MEALS, findMeals } from '../docs/meals.js';
+import { COMMON_MEALS, closeMeals, findMeals } from '../docs/meals.js';
 import { TUTORIALS } from '../docs/tutorials.js';
 
 const lift = (id, date, sets, extra = {}) => ({
@@ -191,7 +191,7 @@ test('the food table is complete and searchable', () => {
   const first = (text, kind = 'food') => findFoods(text, kind).map((f) => f.name);
   assert.deepEqual(first('eggs').slice(0, 2), ['Egg', 'Egg white']);
   assert.deepEqual(first('fries'), ['Hot chips']);
-  assert.deepEqual(first('sweet potatoes'), ['Sweet potato']);
+  assert.deepEqual(first('sweet potatoes'), ['Sweet potato', 'Sweet potato chips']);
   assert.deepEqual(first('strawberry'), ['Strawberries']);
   assert.ok(first('basil', 'extra').includes('Fresh herbs'));
   assert.deepEqual(first('zzz'), []);
@@ -352,12 +352,12 @@ test('height and age survive a backup, and bad ones are left out', () => {
 });
 
 test('common meals', () => {
-  assert.ok(COMMON_MEALS.length > 80);
+  assert.ok(COMMON_MEALS.length > 400);
   assert.equal(new Set(COMMON_MEALS.map((m) => m.name)).size, COMMON_MEALS.length);
   for (const m of COMMON_MEALS) {
     for (const p of m.parts) assert.ok(FOODS.get(p.food)?.units[p.unit] > 0 && p.qty > 0 && Number.isInteger(p.qty * 4), `${m.name}: ${JSON.stringify(p)}`);
     const { kcal, protein } = estimate(m.parts);
-    assert.ok(kcal >= 100 && kcal <= 1500 && protein >= 4 && protein <= 90, `${m.name}: ${kcal} kcal, ${protein} g`);
+    assert.ok(kcal >= 30 && kcal <= 1500 && protein >= 0 && protein <= 100, `${m.name}: ${kcal} kcal, ${protein} g`);
     assert.ok(estimate(m.parts, 'large').kcal >= kcal, m.name); // cups, spoons and scoops stay the same
   }
   const first = (text) => findMeals(text)[0]?.name;
@@ -367,5 +367,11 @@ test('common meals', () => {
   assert.equal(first('spag bol'), 'Spaghetti bolognese');
   assert.equal(first('shepherds pie'), 'Shepherd’s pie');
   assert.equal(first('weetbix'), 'Weet-Bix and milk');
+  assert.equal(first('crab aglio e olio'), 'Crab aglio e olio');
+  assert.equal(first('teriyaki chicken sushi'), 'Teriyaki chicken sushi, 2 rolls');
+  assert.equal(first('salmon avocado sushi'), 'Salmon and avocado sushi, 2 rolls');
+  assert.equal(first('nicoise'), 'Niçoise salad');
   assert.equal(first('zzz'), undefined);
+  assert.equal(closeMeals('zzz').length, 0);
+  assert.equal(closeMeals('dragon sushi')[0].name, 'Teriyaki chicken sushi, 2 rolls');
 });

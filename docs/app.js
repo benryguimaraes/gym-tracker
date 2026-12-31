@@ -3,7 +3,7 @@ import { GROUPS, mergeExercises } from './exercises.js';
 import * as store from './store.js';
 import { COOKING, FOODS, SERVES, estimate, findFoods, foodOf, grams, indexNames, lists, loadLists, nameOf, quantity, readRow, searchList, step } from './foods.js';
 import { household, isContainer } from './sizes.js';
-import { COMMON_MEALS, findMeals } from './meals.js';
+import { COMMON_MEALS, closeMeals, findMeals } from './meals.js';
 import { TUTORIALS } from './tutorials.js';
 import { barbell, chart, clearCharts, dayChart, drawCharts, h, icons, logo, longDate, shortDate, weekChart, weekRange } from './ui.js';
 
@@ -211,7 +211,7 @@ const screens = {
       ${segments('mealMode', [['', 'Estimate for me'], ['manual', 'I know the numbers']], m.manual ? 'manual' : '')}
       <div class="stack">${field(m.manual ? 'Meal name' : 'Meal name (optional)', 'name', m.name)}</div>
       ${m.manual ? h`<div class="fields">${field('Calories (kcal)', 'kcal', m.kcal, 'num')}${field('Protein (g)', 'protein', m.protein, 'num')}</div>` : h`
-        ${!m.parts.length && h`<div class="stack"><button class="second" data-do="pickMeal">Choose a common meal</button></div>`}
+        <div class="stack"><button class="second" data-do="pickMeal">${m.parts.length ? 'Add another common meal' : 'Choose a common meal'}</button></div>
         <h2>Serve size</h2>${segments('serve', Object.entries(SERVES).map(([id, [name]]) => [id, name]), m.serve)}
         <p class="small">How big the pieces were, such as a small or large fillet. Tins, packs, cups, spoons and grams stay the same.</p>
         <h2>Ingredients</h2>${list(parts.filter((x) => !isSauce(x)))}
@@ -366,12 +366,21 @@ const mealRow = (meal) => {
   const { kcal, protein } = estimate(mealParts(meal));
   return h`<li><button class="item" data-do="addCommonMeal" data-arg="${COMMON_MEALS.indexOf(meal)}"><strong>${meal.name}</strong><span class="small">About ${L.fmt(kcal, 0)} kcal · ${L.fmt(protein, 0)} g protein</span></button></li>`;
 };
+const FOLDED = ['Prepared dishes', 'Desserts and baking']; // too long to show with the other ingredients
+const folded = (title, count, rows) => h`<details class="fold"><summary><span class="grow">${title}</span><span class="small">${count}</span></summary><ul class="list">${rows}</ul></details>`;
 function mealResults() {
-  const list = findMeals(S.picker.search);
+  const text = S.picker.search.trim();
+  if (text) {
+    const list = findMeals(text);
+    if (list.length) return h`<ul class="list">${list.map(mealRow)}</ul>`;
+    const close = closeMeals(text);
+    return h`<p>No meal called “${text}”.${close.length > 0 && ' These are the closest.'} You can also go back and add the ingredients.</p>${close.length > 0 && h`<ul class="list">${close.map(mealRow)}</ul>`}`;
+  }
   const groups = [...new Set(COMMON_MEALS.map((m) => m.group))];
-  if (!list.length) return h`<p class="empty">No match. Go back and add the ingredients instead.</p>`;
-  if (S.picker.search.trim()) return h`<ul class="list">${list.map(mealRow)}</ul>`;
-  return h`<p class="small">Pick the closest one, then change or remove any part of it.</p>${groups.map((g) => h`<h2>${g}</h2><ul class="list">${list.filter((m) => m.group === g).map(mealRow)}</ul>`)}`;
+  return h`<p class="small">${COMMON_MEALS.length} meals. Pick the closest one, then change or remove any part of it.</p>${groups.map((g) => {
+    const list = COMMON_MEALS.filter((m) => m.group === g);
+    return folded(g, list.length, list.map(mealRow));
+  })}`;
 }
 function foodResults() {
   const text = S.picker.search.trim();
@@ -390,7 +399,10 @@ function foodResults() {
   const deleted = gone.length > 0 && h`<h2>Deleted</h2><ul class="list">${gone.map((f) => h`<li class="row"><strong class="item grow">${f.name}</strong><button class="link" data-do="restoreIngredient" data-arg="${f.id}" aria-label="Restore ${f.name}">Restore</button></li>`)}</ul>`;
   if (!text) {
     return h`<p class="small">${note ?? `Search ${L.fmt(lists.foods.rows.length + lists.products.rows.length, 0)} foods, drinks and supermarket products, by name or brand.`}</p>
-      ${add}${yours}${pickList([...new Set(common.map((f) => f.group))], common, 'addFood', 'editIngredient')}${own}${deleted}`;
+      ${add}${yours}${pickList([...new Set(common.map((f) => f.group))].filter((g) => !FOLDED.includes(g)), common, 'addFood', 'editIngredient')}${FOLDED.map((g) => {
+        const rows = common.filter((f) => f.group === g).sort((a, b) => a.name.localeCompare(b.name));
+        return rows.length > 0 && folded(g, rows.length, rows.map((f) => row('addFood', f.id, f)));
+      })}${own}${deleted}`;
   }
   const from = (name, title) => {
     if (!lists[name]) return { total: 0 };

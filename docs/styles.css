@@ -215,3 +215,11 @@ th { font-weight: 600; }
 .problem { color: var(--red); font-weight: 600; }
 .empty { color: var(--soft); padding: 6px 0; }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Long lists that open one group at a time */
+.fold { border-bottom: 1px solid var(--line); }
+.fold summary { min-height: 56px; gap: 10px; color: var(--ink); list-style: none; }
+.fold summary .grow { flex: 1; }
+.fold summary::-webkit-details-marker { display: none; }
+.fold summary::after { content: ''; width: 9px; height: 9px; margin: 0 6px 4px; border: solid var(--soft); border-width: 0 2px 2px 0; transform: rotate(45deg); }
+.fold[open] summary::after { transform: rotate(225deg); margin-bottom: -4px; }
